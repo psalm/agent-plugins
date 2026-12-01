@@ -1,0 +1,28 @@
+{
+  "name": "opencode-psalm",
+  "description": "Psalm for OpenCode: the Psalm MCP server and skill, and on OpenCode 1 the Psalm language server",
+  "type": "module",
+  "main": "opencode/index.js",
+  "exports": {
+    ".": "./opencode/index.js",
+    "./server": "./opencode/index.js"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psalm/agent-plugins"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "psalm",
+    "php",
+    "static-analysis"
+  ],
+  "version": "1.0.0",
+  "files": [
+    "opencode",
+    "scripts",
+    "skills"
+  ]
+}

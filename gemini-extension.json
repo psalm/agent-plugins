@@ -1,0 +1,15 @@
+{
+  "name": "psalm",
+  "version": "1.0.0",
+  "description": "Psalm static analysis for PHP: MCP tools to check code, inspect inferred types, find references and explain issues, language server diagnostics after each edit, and the Psalm skill.",
+  "mcpServers": {
+    "psalm": {
+      "command": "php",
+      "args": [
+        "${extensionPath}/scripts/server.php",
+        "mcp",
+        "${workspacePath}"
+      ]
+    }
+  }
+}

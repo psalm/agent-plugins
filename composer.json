@@ -1,0 +1,14 @@
+{
+  "name": "psalm/agent-plugins",
+  "description": "Psalm plugins for AI coding agents",
+  "license": "MIT",
+  "require-dev": {
+    "php": ">=8.2",
+    "phpunit/phpunit": "^11.5 || ^12.5 || ^13.0"
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Psalm\\AgentPlugins\\Tests\\": "tests/"
+    }
+  }
+}
