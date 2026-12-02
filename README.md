@@ -8,10 +8,6 @@ gives an agent:
 - a skill to run Psalm, fix its issues and annotate code, which is the one the Psalm of your project ships;
 - in Claude Code, the language server, which shows Psalm's errors after each edit.
 
-The plugin runs the Psalm of your project on your machine, with `php`. Psalm loads the project's autoloader and Psalm
-plugins, so use it in projects you trust. Code leaves your machine only if you agree to upload a snippet to psalm.dev
-for a bug report.
-
 ## Setup
 
 Install Psalm in the project with `composer require --dev vimeo/psalm`, and create its config with
@@ -26,6 +22,8 @@ Gemini CLI: `gemini extensions install https://github.com/psalm/agent-plugins`
 
 OpenCode: `opencode plugin add github:psalm/agent-plugins`
 
+Cursor: `agent plugin install https://github.com/psalm/agent-plugins`
+
 Two environment variables change what the plugin runs:
 
 - `PSALM_PHP`: the PHP binary that runs Psalm;
@@ -33,6 +31,20 @@ Two environment variables change what the plugin runs:
 
 Other agents: [Using Psalm with AI agents](https://psalm.dev/docs/running_psalm/ai_agents/).
 
+## What the plugin runs and sends
+
+- `php scripts/server.php` starts when the agent does. It looks for the Psalm of the project (in `vendor/`,
+  `vendor-bin/*/vendor/`, `tools/`, the global Composer packages, then the `PATH`) and runs its MCP server
+  (`psalm-mcp`) or, in Claude Code, its language server (`psalm-language-server`), in the project directory. If there
+  is no Psalm, the MCP server only says how to install it.
+- Psalm loads the project's Composer autoloader and the Psalm plugins in its `psalm.xml`, so use the plugin in
+  projects you trust. `psalm_check` without paths runs the project's `psalm` command.
+- The skill runs the scripts of the skill that the project's Psalm ships, in `vendor/vimeo/psalm/skills/psalm`.
+- Nothing is sent anywhere by default. The skill can send a self-contained snippet to `https://psalm.dev/check`, to
+  check a bug report against the latest Psalm, only after you agree, and it reads the documentation on psalm.dev.
+  The plugin downloads nothing and collects no data.
+
 ## Releasing
 
-Set the same version in `.claude-plugin/plugin.json`, `gemini-extension.json` and `package.json`, and tag it.
+Set the same version in `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `gemini-extension.json` and
+`package.json`, and tag it.
