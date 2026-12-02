@@ -1,0 +1,159 @@
+name: MCP registry
+
+# Publishes the MCP server of each Psalm release to the MCP registry, as an MCPB bundle (a release asset of this
+# repository) and as a container image, both with the launcher and the release's psalm.phar.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      psalm:
+        description: The Psalm release to publish (default the latest)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry
+
+env:
+  SERVER_NAME: io.github.psalm/psalm
+  IMAGE: ghcr.io/psalm/psalm-mcp
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.psalm }}
+        run: |
+          version="${INPUT_VERSION:-$(gh release view -R vimeo/psalm --json tagName --jq .tagName)}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if ! gh api "repos/vimeo/psalm/contents/src/Psalm/Internal/Cli/Mcp.php?ref=$version" --silent 2>/dev/null; then
+            echo "::notice::Psalm $version has no MCP server"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif curl --silent --fail --output /dev/null \
+            "https://registry.modelcontextprotocol.io/v0/servers/${SERVER_NAME/\//%2F}/versions/$version"; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+      MCPB_VERSION: 2.1.2
+      MCP_PUBLISHER_VERSION: v1.8.21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Download the phar
+        run: |
+          mkdir -p build/mcpb/scripts
+          gh release download "$VERSION" -R vimeo/psalm -p psalm.phar -D build/mcpb
+          expected=$(gh release view "$VERSION" -R vimeo/psalm --json assets \
+            --jq '.assets[] | select(.name == "psalm.phar") | .digest')
+          test "sha256:$(sha256sum build/mcpb/psalm.phar | cut -d' ' -f1)" = "$expected"
+
+      - name: Build the MCP bundle
+        run: |
+          cp scripts/server.php build/mcpb/scripts/
+          cp LICENSE README.md build/mcpb/
+          cp .claude-plugin/icon.png build/mcpb/icon.png
+          jq --arg v "$VERSION" '.version = $v' registry/manifest.json > build/mcpb/manifest.json
+          php registry/smoke.php php build/mcpb/scripts/server.php mcp '{project}'
+          npx --yes "@anthropic-ai/mcpb@$MCPB_VERSION" validate build/mcpb/manifest.json
+          npx --yes "@anthropic-ai/mcpb@$MCPB_VERSION" pack build/mcpb "build/psalm-$VERSION.mcpb"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: build/mcpb
+          file: registry/Dockerfile
+          load: true
+          tags: psalm-mcp:smoke
+
+      - name: Check the image
+        run: |
+          php registry/smoke.php docker run -i --rm --mount 'type=bind,src={project},dst={project}' \
+            --workdir '{project}' psalm-mcp:smoke
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: build/mcpb
+          file: registry/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }},${{ env.IMAGE }}:latest
+
+      - name: Attach the bundle to a release
+        run: |
+          if gh release view "mcp-$VERSION" > /dev/null 2>&1; then
+            gh release upload "mcp-$VERSION" "build/psalm-$VERSION.mcpb" --clobber
+          else
+            gh release create "mcp-$VERSION" "build/psalm-$VERSION.mcpb" --target "$GITHUB_SHA" --latest=false \
+              --title "Psalm $VERSION MCP server" \
+              --notes "The MCP server of [Psalm $VERSION](https://github.com/vimeo/psalm/releases/tag/$VERSION) as an MCP bundle, and as the image \`$IMAGE:$VERSION\`."
+          fi
+
+      - name: Write server.json
+        run: |
+          jq --arg v "$VERSION" \
+            --arg bundle "https://github.com/${{ github.repository }}/releases/download/mcp-$VERSION/psalm-$VERSION.mcpb" \
+            --arg sha "$(sha256sum "build/psalm-$VERSION.mcpb" | cut -d' ' -f1)" \
+            --arg image "$IMAGE:$VERSION" \
+            '.version = $v
+              | .packages[0].identifier = $bundle | .packages[0].fileSha256 = $sha
+              | .packages[1].identifier = $image' \
+            registry/server.json > server.json
+          cat server.json
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4
+
+      - name: Download mcp-publisher
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+
+      - name: Publish to the MCP registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

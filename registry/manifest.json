@@ -1,0 +1,45 @@
+{
+  "manifest_version": "0.3",
+  "name": "psalm",
+  "display_name": "Psalm",
+  "version": "0.0.0",
+  "description": "Psalm static analysis for PHP: check code, inspect inferred types, find references and explain issues.",
+  "author": {
+    "name": "Psalm",
+    "url": "https://psalm.dev"
+  },
+  "homepage": "https://psalm.dev/docs/running_psalm/ai_agents/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psalm/agent-plugins"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "scripts/server.php",
+    "mcp_config": {
+      "command": "php",
+      "args": [
+        "${__dirname}/scripts/server.php",
+        "mcp",
+        "${user_config.project}"
+      ]
+    }
+  },
+  "user_config": {
+    "project": {
+      "type": "directory",
+      "title": "PHP project",
+      "description": "The directory of the PHP project that Psalm analyzes",
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "linux",
+      "win32"
+    ]
+  }
+}
