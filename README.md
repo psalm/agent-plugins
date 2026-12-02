@@ -24,6 +24,8 @@ OpenCode: `opencode plugin add github:psalm/agent-plugins`
 
 Cursor: `agent plugin install https://github.com/psalm/agent-plugins`
 
+GitHub Copilot CLI: `copilot plugin marketplace add psalm/agent-plugins`, then `copilot plugin install psalm@psalm`
+
 Two environment variables change what the plugin runs:
 
 - `PSALM_PHP`: the PHP binary that runs Psalm;

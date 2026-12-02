@@ -7,7 +7,8 @@ Usage: php server.php mcp|lsp [PROJECT_DIR]
 
 Starts the Psalm of a PHP project as an MCP server (mcp) or a language server (lsp), on stdin and stdout.
 It looks for Psalm in the project (vendor/vimeo/psalm, psalm/phar, vendor-bin/*, tools/*), in the global
-Composer packages, then on the PATH. PROJECT_DIR defaults to $CLAUDE_PROJECT_DIR, then to the current directory.
+Composer packages, then on the PATH. PROJECT_DIR defaults to $CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current
+directory, then $PWD, leaving out the directory of the plugin.
 Arguments after PROJECT_DIR are passed on to the server.
 
 Environment:
@@ -254,7 +255,15 @@ if (!in_array($mode, ['mcp', 'lsp'], true)) {
 // agents that don't know a placeholder of a plugin pass it as it is
 $start = getenv('PSALM_PROJECT_DIR') ?: $argv[2] ?? '';
 if ($start === '' || str_starts_with($start, '${')) {
-    $start = getenv('CLAUDE_PROJECT_DIR') ?: getcwd();
+    // the directory of the agent's session: Copilot CLI starts servers in the directory of the plugin
+    $start = false;
+    $plugin = (string) realpath(dirname(__DIR__));
+    foreach ([getenv('CLAUDE_PROJECT_DIR'), getenv('COPILOT_SESSION_CWD'), getcwd(), getenv('PWD')] as $dir) {
+        if (is_string($dir) && $dir !== '' && is_dir($dir) && !isInside($dir, $plugin)) {
+            $start = $dir;
+            break;
+        }
+    }
 }
 $start = is_string($start) ? realpath($start) : false;
 if ($start === false) {
