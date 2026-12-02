@@ -44,7 +44,8 @@ Other agents: [Using Psalm with AI agents](https://psalm.dev/docs/running_psalm/
 - The skill runs the scripts of the skill that the project's Psalm ships, in `vendor/vimeo/psalm/skills/psalm`.
 - Nothing is sent anywhere by default. The skill can send a self-contained snippet to `https://psalm.dev/check`, to
   check a bug report against the latest Psalm, only after you agree, and it reads the documentation on psalm.dev.
-  The plugin downloads nothing and collects no data.
+  Psalm sends its results to `https://shepherd.dev` only when it runs with `--shepherd`. The plugin downloads nothing
+  and collects no data.
 
 ## Releasing
 

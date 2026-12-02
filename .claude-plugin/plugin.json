@@ -12,7 +12,8 @@
   "license": "MIT",
   "network": {
     "hosts": [
-      "psalm.dev"
+      "psalm.dev",
+      "shepherd.dev"
     ]
   },
   "keywords": [
