@@ -49,7 +49,7 @@ jobs:
           cp LICENSE README.md build/mcpb/
           cp .claude-plugin/icon.png build/mcpb/icon.png
           jq '.version = "0.0.1"' registry/manifest.json > build/mcpb/manifest.json
-          php registry/smoke.php php build/mcpb/scripts/server.php mcp '{project}'
+          php registry/smoke.php php "$PWD/build/mcpb/scripts/server.php" mcp '{project}'
           npx --yes @anthropic-ai/mcpb@2.1.2 validate build/mcpb/manifest.json
           npx --yes @anthropic-ai/mcpb@2.1.2 pack build/mcpb build/psalm.mcpb
       - name: Build and check the image
