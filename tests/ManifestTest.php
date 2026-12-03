@@ -17,6 +17,7 @@ final class ManifestTest extends TestCase
         self::assertIsString($version);
         self::assertSame($version, self::readJson('gemini-extension.json')['version'] ?? null);
         self::assertSame($version, self::readJson('package.json')['version'] ?? null);
+        self::assertSame($version, self::readJson('.cursor-plugin/plugin.json')['version'] ?? null);
     }
 
     public function testThePluginsStartTheLauncher(): void
@@ -24,11 +25,11 @@ final class ManifestTest extends TestCase
         $plugin = self::readJson('.claude-plugin/plugin.json');
         self::assertSame(['psalm' => [
             'command' => 'php',
-            'args' => ['${CLAUDE_PLUGIN_ROOT}/scripts/server.php', 'mcp', '${CLAUDE_PROJECT_DIR}'],
+            'args' => ['${CLAUDE_PLUGIN_ROOT}/scripts/server.php', 'mcp'],
         ]], $plugin['mcpServers'] ?? null);
         self::assertSame(['psalm' => [
             'command' => 'php',
-            'args' => ['${CLAUDE_PLUGIN_ROOT}/scripts/server.php', 'lsp', '${CLAUDE_PROJECT_DIR}'],
+            'args' => ['${CLAUDE_PLUGIN_ROOT}/scripts/server.php', 'lsp'],
             'extensionToLanguage' => ['.php' => 'php'],
             'startupTimeout' => 300_000,
         ]], $plugin['lspServers'] ?? null);
@@ -37,6 +38,11 @@ final class ManifestTest extends TestCase
             'command' => 'php',
             'args' => ['${extensionPath}/scripts/server.php', 'mcp', '${workspacePath}'],
         ]], self::readJson('gemini-extension.json')['mcpServers'] ?? null);
+
+        self::assertSame(['psalm' => [
+            'command' => 'php',
+            'args' => ['${CURSOR_PLUGIN_ROOT}/scripts/server.php', 'mcp', '${workspaceFolder}'],
+        ]], self::readJson('.cursor-plugin/plugin.json')['mcpServers'] ?? null);
 
         self::assertStringContainsString(
             'join(root, "scripts", "server.php")',

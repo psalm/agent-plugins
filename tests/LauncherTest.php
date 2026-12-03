@@ -97,6 +97,41 @@ final class LauncherTest extends TestCase
         self::assertSame("project\n", $this->launch('${CLAUDE_PROJECT_DIR}'));
     }
 
+    public function testRunsTheProjectOfTheAgent(): void
+    {
+        $this->writeProject('project', 'project');
+
+        self::assertSame("project\n", $this->launch(null, ['CLAUDE_PROJECT_DIR' => $this->dir . '/project']));
+    }
+
+    public function testRunsTheProjectOfTheWorkingDirectory(): void
+    {
+        $this->writeProject('', 'project');
+
+        self::assertSame("project\n", $this->launch(null));
+    }
+
+    public function testRunsTheProjectOfTheCopilotSession(): void
+    {
+        $this->writeProject('project', 'project');
+
+        self::assertSame("project\n", $this->launch(null, ['COPILOT_SESSION_CWD' => $this->dir . '/project']));
+    }
+
+    public function testDoesNotTakeTheDirectoryOfThePluginForTheProject(): void
+    {
+        $plugin = $this->dir . '/plugin';
+        mkdir($plugin . '/scripts', 0777, true);
+        copy(__DIR__ . '/../scripts/server.php', $plugin . '/scripts/server.php');
+        file_put_contents($plugin . '/composer.json', '{}');
+        $this->writeProject('project', 'project');
+
+        self::assertSame(
+            "project\n",
+            $this->launch(null, ['PWD' => $this->dir . '/project'], launcher: $plugin, cwd: $plugin),
+        );
+    }
+
     public function testFindsTheOnlyProjectOfTheRepository(): void
     {
         mkdir($this->dir . '/.git');
@@ -220,14 +255,20 @@ final class LauncherTest extends TestCase
     /**
      * @param array<string, string> $env
      */
-    private function launch(string $project, array $env = [], string $mode = 'mcp'): string
+    private function launch(
+        ?string $project,
+        array $env = [],
+        string $mode = 'mcp',
+        string $launcher = __DIR__ . '/..',
+        ?string $cwd = null,
+    ): string
     {
         $nowhere = $this->dir . '/nowhere';
         $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/../scripts/server.php', $mode, $project],
+            [PHP_BINARY, $launcher . '/scripts/server.php', $mode, ...($project === null ? [] : [$project])],
             [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
             $pipes,
-            $this->dir,
+            $cwd ?? $this->dir,
             // no global Psalm
             $env + [
                 'PATH' => '',

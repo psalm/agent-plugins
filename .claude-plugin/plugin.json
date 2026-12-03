@@ -10,6 +10,12 @@
   "homepage": "https://psalm.dev/docs/running_psalm/ai_agents/",
   "repository": "https://github.com/psalm/agent-plugins",
   "license": "MIT",
+  "network": {
+    "hosts": [
+      "psalm.dev",
+      "shepherd.dev"
+    ]
+  },
   "keywords": [
     "php",
     "psalm",
@@ -22,8 +28,7 @@
       "command": "php",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/scripts/server.php",
-        "mcp",
-        "${CLAUDE_PROJECT_DIR}"
+        "mcp"
       ]
     }
   },
@@ -32,8 +37,7 @@
       "command": "php",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/scripts/server.php",
-        "lsp",
-        "${CLAUDE_PROJECT_DIR}"
+        "lsp"
       ],
       "extensionToLanguage": {
         ".php": "php"
