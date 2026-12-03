@@ -250,3 +250,137 @@ jobs:
         run: |
           test "$(jq -r .version package.json)" = "$VERSION"
           npm publish --provenance --access public
+
+
+  # awesome-copilot (a marketplace built into Copilot CLI) lists one version of the plugins, approved by its maintainers.
+  # Once it lists them, each release proposes its own in a pull request from the fork of the owner of
+  # CATALOG_TOKEN, a token that can fork public repositories and open pull requests in them: a classic token with
+  # public_repo of a bot account that can push nowhere else, since that scope reaches every public repository its
+  # account can push to. A job of its own, with no permissions: it only edits awesome-copilot's JSON, and runs none of
+  # its code.
+  awesome-copilot:
+    needs: [check, publish]
+    if: >-
+      always() && (needs.check.outputs.plugins == 'release' || needs.check.outputs.plugins == 'released')
+      && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      GH_TOKEN: ${{ secrets.CATALOG_TOKEN }}
+      UPSTREAM: github/awesome-copilot
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Propose the release
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::CATALOG_TOKEN is not set: $VERSION is not proposed to $UPSTREAM"
+            exit 0
+          fi
+          listed=$(gh api "repos/$UPSTREAM/contents/plugins/external.json" --jq .content | base64 -d \
+            | jq -r --arg repo "$GITHUB_REPOSITORY" '.[] | select(.source.repo == $repo) | .version')
+          if [ -z "$listed" ]; then
+            echo "::notice::$UPSTREAM doesn't list the plugins yet: submit them with its external plugin issue form"
+            exit 0
+          fi
+          if [ "$(printf '%s\n' "$listed" "$VERSION" | sort -V | tail -n 1)" = "$listed" ]; then
+            echo "$UPSTREAM lists $listed"
+            exit 0
+          fi
+
+          owner=$(gh api user --jq .login)
+          branch="psalm-$VERSION"
+          if [ "$(gh api "repos/$UPSTREAM/pulls?head=$owner:$branch&state=all" --jq length)" != 0 ]; then
+            echo "$VERSION was already proposed to $UPSTREAM"
+            exit 0
+          fi
+          gh repo fork "$UPSTREAM" --clone=false
+          fork="$owner/$(gh api "repos/$UPSTREAM" --jq .name)"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+
+          git clone --quiet --filter=blob:none "https://github.com/$UPSTREAM.git" awesome-copilot
+          cd awesome-copilot
+          git checkout --quiet -b "$branch"
+          # the entry is the same in the list awesome-copilot's build generates from plugins/external.json
+          update='if (.source | type) == "object" and .source.repo == $repo then .version = $v | .source.ref = "v" + $v | .source.sha = $sha else . end'
+          for file in plugins/external.json:'.[]' .github/plugin/marketplace.json:'.plugins[]'; do
+            jq --arg repo "$GITHUB_REPOSITORY" --arg v "$VERSION" --arg sha "$sha" \
+              "(${file#*:}) |= ($update)" "${file%%:*}" > new.json
+            mv new.json "${file%%:*}"
+          done
+          git -c user.name='github-actions[bot]' -c user.email='41898283+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --all --message "Update psalm to $VERSION"
+          git push --quiet "https://x-access-token:$GH_TOKEN@github.com/$fork.git" "$branch"
+          gh pr create -R "$UPSTREAM" --head "$owner:$branch" --title "Update psalm to $VERSION" \
+            --body "The Psalm plugin, released with [Psalm $VERSION](https://github.com/vimeo/psalm/releases/tag/$VERSION): [v$VERSION](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION) at $sha."
+
+  # Docker's MCP catalog runs the latest image, but lists the commit and the tools of the release it was last told of.
+  # Once it lists the server, each release proposes its own, like awesome-copilot's, with the tools its image lists.
+  docker-catalog:
+    needs: [check, publish]
+    if: >-
+      always() && (needs.check.outputs.plugins == 'release' || needs.check.outputs.plugins == 'released')
+      && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      GH_TOKEN: ${{ secrets.CATALOG_TOKEN }}
+      UPSTREAM: docker/mcp-registry
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Propose the release
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::CATALOG_TOKEN is not set: $VERSION is not proposed to $UPSTREAM"
+            exit 0
+          fi
+          if ! listed=$(gh api "repos/$UPSTREAM/contents/servers/psalm/server.yaml" --jq .content 2> /dev/null); then
+            echo "::notice::$UPSTREAM doesn't list the server yet"
+            exit 0
+          fi
+          listed=$(echo "$listed" | base64 -d | sed -n 's/^  commit: *//p')
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$listed...$sha" --jq .status)" != ahead ]; then
+            echo "$UPSTREAM lists $listed"
+            exit 0
+          fi
+
+          owner=$(gh api user --jq .login)
+          branch="psalm-$VERSION"
+          if [ "$(gh api "repos/$UPSTREAM/pulls?head=$owner:$branch&state=all" --jq length)" != 0 ]; then
+            echo "$VERSION was already proposed to $UPSTREAM"
+            exit 0
+          fi
+          gh repo fork "$UPSTREAM" --clone=false
+          fork="$owner/$(gh api "repos/$UPSTREAM" --jq .name)"
+
+          # the tools, as the image lists them for a project
+          project="$RUNNER_TEMP/project"
+          mkdir -p "$project"
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release","version":"1"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | timeout 300 docker run -i --rm --mount "type=bind,src=$project,dst=$project" \
+              "ghcr.io/psalm/psalm-mcp:$VERSION" "$project" > tools.jsonl || true
+
+          git clone --quiet --filter=blob:none "https://github.com/$UPSTREAM.git" mcp-registry
+          jq 'select(.id == 2) | [.result.tools[] | {name, description}
+            + if .annotations then {annotations: .annotations | {title, readOnlyHint, destructiveHint, idempotentHint, openWorldHint}
+              | with_entries(select(.value != null))} else {} end
+            + {arguments: [(.inputSchema.required // []) as $required | (.inputSchema.properties // {}) | to_entries[]
+              | .key as $name
+              | {name: $name, type: (.value.type | if type == "array" then .[0] else . end)}
+              + if .value.items.type then {items: {type: .value.items.type}} else {} end
+              + {desc: (.value.description // "")}
+              + if $required | index($name) then {} else {optional: true} end]}]' tools.jsonl > tools.json
+          test "$(jq length tools.json)" -gt 0
+
+          cd mcp-registry
+          git checkout --quiet -b "$branch"
+          sed -i "s/^  commit: .*/  commit: $sha/" servers/psalm/server.yaml
+          mv ../tools.json servers/psalm/tools.json
+          git -c user.name='github-actions[bot]' -c user.email='41898283+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --all --message "Update Psalm to $VERSION"
+          git push --quiet "https://x-access-token:$GH_TOKEN@github.com/$fork.git" "$branch"
+          gh pr create -R "$UPSTREAM" --head "$owner:$branch" --title "Update Psalm to $VERSION" \
+            --body "The server of [Psalm $VERSION](https://github.com/vimeo/psalm/releases/tag/$VERSION): \`ghcr.io/psalm/psalm-mcp:$VERSION\`, built from [v$VERSION](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION) at $sha. tools.json is what the image lists for a project."
