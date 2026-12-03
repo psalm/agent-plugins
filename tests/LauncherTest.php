@@ -226,6 +226,29 @@ final class LauncherTest extends TestCase
         );
     }
 
+    public function testRunsTheBundledPharWithoutAPsalmInTheProject(): void
+    {
+        $bundle = $this->dir . '/bundle';
+        mkdir($bundle . '/scripts', 0777, true);
+        copy(__DIR__ . '/../scripts/server.php', $bundle . '/scripts/server.php');
+        file_put_contents($bundle . '/psalm.phar', '<?php echo "bundled ", $argv[1];');
+        mkdir($this->dir . '/project');
+        file_put_contents($this->dir . '/project/psalm.xml', '');
+
+        self::assertSame('bundled --mcp', $this->launch($this->dir . '/project', launcher: $bundle));
+    }
+
+    public function testPrefersThePsalmOfTheProjectToTheBundledPhar(): void
+    {
+        $bundle = $this->dir . '/bundle';
+        mkdir($bundle . '/scripts', 0777, true);
+        copy(__DIR__ . '/../scripts/server.php', $bundle . '/scripts/server.php');
+        file_put_contents($bundle . '/psalm.phar', '<?php echo "bundled";');
+        $this->writeProject('project', 'project');
+
+        self::assertSame("project\n", $this->launch($this->dir . '/project', launcher: $bundle));
+    }
+
     public function testSaysWhenPsalmIsNotInstalled(): void
     {
         $output = $this->launch($this->dir);

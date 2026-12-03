@@ -33,6 +33,19 @@ Two environment variables change what the plugin runs:
 
 Other agents: [Using Psalm with AI agents](https://psalm.dev/docs/running_psalm/ai_agents/).
 
+### MCP registry
+
+The [MCP registry](https://registry.modelcontextprotocol.io) lists the MCP server as `io.github.psalm/psalm`, in two
+packages that bring a `psalm.phar` for projects without Psalm:
+
+- an MCP bundle (`psalm-VERSION.mcpb`, in this repository's releases) for Claude Desktop and other clients that install
+  bundles. It needs `php`;
+- the image `ghcr.io/psalm/psalm-mcp`, which needs Docker. It runs with the project mounted at its own path:
+
+  ```sh
+  docker run -i --rm --mount type=bind,src="$PWD",dst="$PWD" --workdir "$PWD" ghcr.io/psalm/psalm-mcp
+  ```
+
 ## What the plugin runs and sends
 
 - `php scripts/server.php` starts when the agent does. It looks for the Psalm of the project (in `vendor/`,
@@ -42,6 +55,7 @@ Other agents: [Using Psalm with AI agents](https://psalm.dev/docs/running_psalm/
 - Psalm loads the project's Composer autoloader and the Psalm plugins in its `psalm.xml`, so use the plugin in
   projects you trust. `psalm_check` without paths runs the project's `psalm` command.
 - The skill runs the scripts of the skill that the project's Psalm ships, in `vendor/vimeo/psalm/skills/psalm`.
+- The MCP bundle and the image also run the `psalm.phar` they ship when the project has no Psalm.
 - Nothing is sent anywhere by default. The skill can send a self-contained snippet to `https://psalm.dev/check`, to
   check a bug report against the latest Psalm, only after you agree, and it reads the documentation on psalm.dev.
   Psalm sends its results to `https://shepherd.dev` only when it runs with `--shepherd`. The plugin downloads nothing
@@ -49,5 +63,11 @@ Other agents: [Using Psalm with AI agents](https://psalm.dev/docs/running_psalm/
 
 ## Releasing
 
-Set the same version in `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `gemini-extension.json` and
-`package.json`, and tag it.
+The plugins are released with each Psalm release, under its version. Within an hour of the release, `release.yml`
+sets the version in `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `gemini-extension.json` and
+`package.json` on `main`, tags it `vVERSION`, creates the GitHub release that Gemini CLI installs, and publishes the
+OpenCode package to npm. It also publishes the MCP bundle (in the `mcp-VERSION` release), the image and the registry
+entry, with the release's `psalm.phar`. Changes merged into `main` ship with the next Psalm release.
+
+Run the workflow by hand, with a Psalm version or without one (the latest), to finish a release that failed: it skips
+what is already published.
