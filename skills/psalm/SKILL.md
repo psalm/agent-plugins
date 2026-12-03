@@ -12,5 +12,5 @@ The Psalm of the project ships the skill for its version. Before anything else, 
 
 The paths in it (`scripts/…`, `references/…`) are relative to its directory, not to the directory of this file.
 
-If there is none, the project has no Psalm (install it with `composer require --dev vimeo/psalm`), a PHAR, or a Psalm
-before 7.17: use `vendor/bin/psalm --help`, and the docs at https://psalm.dev/llms.txt.
+If there is none, the project has no Psalm (with the user's agreement, install it with the `psalm_install` tool, or
+`composer require --dev vimeo/psalm`), a PHAR, or a Psalm before 7.17: use `vendor/bin/psalm --help`, and the docs at https://psalm.dev/llms.txt.

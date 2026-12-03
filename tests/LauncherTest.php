@@ -17,6 +17,24 @@ final class LauncherTest extends TestCase
 {
     private const CALL = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"psalm_check"}}' . "\n";
 
+    private const INITIALIZE = '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+        . "\n";
+
+    private const LIST = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' . "\n";
+
+    private const INSTALL = '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"psalm_install"}}' . "\n";
+
+    /** A Composer that installs a Psalm whose --init writes psalm.xml, and whose MCP server echoes its input */
+    private const COMPOSER = <<<'PHP'
+        <?php
+        file_put_contents('composer-args', implode(' ', array_slice($argv, 1)));
+        mkdir('vendor/vimeo/psalm', 0777, true);
+        file_put_contents('vendor/vimeo/psalm/psalm', '<?php if (in_array("--init", $argv, true)) {'
+            . ' file_put_contents("psalm.xml", "<psalm errorLevel=\"3\"/>"); }');
+        file_put_contents('vendor/vimeo/psalm/psalm-mcp', '<?php echo "psalm-mcp read: ", stream_get_contents(STDIN);');
+
+        PHP;
+
     private string $dir;
 
     protected function setUp(): void
@@ -249,6 +267,94 @@ final class LauncherTest extends TestCase
         self::assertSame("project\n", $this->launch($this->dir . '/project', launcher: $bundle));
     }
 
+    public function testOffersToInstallPsalmInAComposerProject(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+
+        $output = $this->launch($this->dir, input: self::INITIALIZE . self::LIST . self::CALL);
+
+        self::assertStringContainsString('"listChanged":true', $output);
+        self::assertStringContainsString('"name":"psalm_install"', $output);
+        self::assertStringContainsString('Or call psalm_install', $output);
+    }
+
+    public function testDoesNotOfferToInstallPsalmOutsideAComposerProject(): void
+    {
+        $output = $this->launch($this->dir, input: self::LIST . self::CALL);
+
+        self::assertStringNotContainsString('psalm_install', $output);
+    }
+
+    public function testInstallsPsalmThenHandsTheClientOverToItsServer(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+        $bin = $this->writeComposer(self::COMPOSER);
+
+        $output = $this->launch($this->dir, ['PATH' => $bin], input: self::INSTALL . self::LIST);
+        $lines = explode("\n", trim($output));
+
+        self::assertSame('require --dev vimeo/psalm --no-interaction --no-progress --no-ansi', file_get_contents(
+            $this->dir . '/composer-args',
+        ));
+        self::assertFileExists($this->dir . '/psalm.xml');
+        self::assertCount(3, $lines, $output);
+        self::assertStringContainsString('"isError":false', $lines[0]);
+        self::assertStringContainsString('Created psalm.xml with `psalm --init`', $lines[0]);
+        self::assertStringContainsString('errorLevel=\\"3\\"', $lines[0]);
+        self::assertStringContainsString('until it is 1', $lines[0]);
+        self::assertSame('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}', $lines[1]);
+        // the request after the call goes to the server of the installed Psalm
+        self::assertSame('psalm-mcp read: ' . trim(self::LIST), $lines[2]);
+    }
+
+    public function testKeepsTheConfigOfTheProject(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+        file_put_contents($this->dir . '/psalm.xml.dist', '');
+        $bin = $this->writeComposer(self::COMPOSER);
+
+        $output = $this->launch($this->dir, ['PATH' => $bin], input: self::INSTALL);
+
+        self::assertStringContainsString('"isError":false', $output);
+        self::assertFileDoesNotExist($this->dir . '/psalm.xml');
+    }
+
+    public function testSaysWhenTheInstalledPsalmHasNoMcpServer(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+        $bin = $this->writeComposer(self::COMPOSER . 'unlink("vendor/vimeo/psalm/psalm-mcp");');
+
+        $output = $this->launch($this->dir, ['PATH' => $bin], input: self::INSTALL . self::LIST . self::CALL);
+        $lines = explode("\n", trim($output));
+
+        self::assertCount(4, $lines, $output);
+        self::assertStringContainsString('has no MCP server', $lines[0]);
+        self::assertStringContainsString('list_changed', $lines[1]);
+        self::assertStringNotContainsString('psalm_install', $lines[2]);
+        self::assertStringContainsString('has no MCP server', $lines[3]);
+    }
+
+    public function testSaysWhenComposerFails(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+        $bin = $this->writeComposer('<?php fwrite(STDERR, "Your requirements could not be resolved"); exit(2);');
+
+        $output = $this->launch($this->dir, ['PATH' => $bin], input: self::INSTALL . self::LIST);
+
+        self::assertStringContainsString('Your requirements could not be resolved', $output);
+        self::assertStringContainsString('"isError":true', $output);
+        self::assertStringNotContainsString('list_changed', $output);
+        // it can be called again
+        self::assertStringContainsString('"name":"psalm_install"', $output);
+    }
+
+    public function testSaysWhenComposerIsMissing(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+
+        self::assertStringContainsString('Composer is not on the PATH', $this->launch($this->dir, input: self::INSTALL));
+    }
+
     public function testSaysWhenPsalmIsNotInstalled(): void
     {
         $output = $this->launch($this->dir);
@@ -263,6 +369,15 @@ final class LauncherTest extends TestCase
         unlink($this->dir . '/vendor/vimeo/psalm/psalm-mcp');
 
         self::assertStringContainsString('has no MCP server', $this->launch($this->dir));
+    }
+
+    private function writeComposer(string $code): string
+    {
+        $bin = $this->dir . '/bin';
+        mkdir($bin);
+        file_put_contents($bin . '/composer.phar', $code);
+
+        return $bin;
     }
 
     private function writeProject(string $path, string $line, string $vendor = 'vendor'): void
@@ -284,6 +399,7 @@ final class LauncherTest extends TestCase
         string $mode = 'mcp',
         string $launcher = __DIR__ . '/..',
         ?string $cwd = null,
+        string $input = self::CALL,
     ): string
     {
         $nowhere = $this->dir . '/nowhere';
@@ -303,7 +419,7 @@ final class LauncherTest extends TestCase
             ],
         );
         self::assertIsResource($process);
-        fwrite($pipes[0], self::CALL);
+        fwrite($pipes[0], $input);
         fclose($pipes[0]);
         $output = (string) stream_get_contents($pipes[1]);
         proc_close($process);

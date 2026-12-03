@@ -13,7 +13,12 @@
   "network": {
     "hosts": [
       "psalm.dev",
-      "shepherd.dev"
+      "shepherd.dev",
+      "repo.packagist.org",
+      "packagist.org",
+      "github.com",
+      "api.github.com",
+      "codeload.github.com"
     ]
   },
   "keywords": [

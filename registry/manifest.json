@@ -3,7 +3,7 @@
   "name": "psalm",
   "display_name": "Psalm",
   "version": "0.0.0",
-  "description": "Psalm static analysis for PHP: check code, inspect inferred types, find references and explain issues.",
+  "description": "PHP security analysis with Psalm: taint analysis finds SQL injection, XSS, command injection, path traversal, SSRF and other vulnerabilities, with the path of each from user input to the dangerous call, on top of Psalm's type checks.",
   "author": {
     "name": "Psalm",
     "url": "https://psalm.dev"
