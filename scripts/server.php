@@ -258,20 +258,17 @@ function findComposer(): ?array
  */
 function runInProject(array $command, string $root, ?string &$output): int
 {
-    $log = tmpfile();
-    $process = $log === false ? false : @proc_open($command, [['pipe', 'r'], $log, $log], $pipes, $root);
+    $process = @proc_open($command, [['pipe', 'r'], ['pipe', 'w'], ['redirect', 1]], $pipes, $root);
     if (!is_resource($process)) {
         $output = 'Could not run ' . implode(' ', $command);
         return 1;
     }
 
     fclose($pipes[0]);
-    $status = proc_close($process);
-    rewind($log);
-    $output = trim((string) stream_get_contents($log));
-    fclose($log);
+    $output = trim((string) stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
 
-    return $status;
+    return proc_close($process);
 }
 
 /**
