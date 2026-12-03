@@ -1,11 +1,13 @@
-name: MCP registry
+name: Release
 
-# Publishes the MCP server of each Psalm release to the MCP registry, as an MCPB bundle (a release asset of this
-# repository) and as a container image, both with the launcher and the release's psalm.phar.
+# Releases the plugins with each Psalm release, under its version: the manifests on main, the vVERSION tag and
+# release (Gemini CLI installs the latest release), and the OpenCode package on npm. Publishes the MCP server to the
+# MCP registry, as an MCP bundle (a release asset of this repository) and as a container image, both with the
+# launcher and the release's psalm.phar. Every step skips what an earlier run already published.
 
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       psalm:
@@ -16,19 +18,24 @@ permissions:
   contents: read
 
 concurrency:
-  group: registry
+  group: release
 
 env:
   SERVER_NAME: io.github.psalm/psalm
   IMAGE: ghcr.io/psalm/psalm-mcp
+  PACKAGE: opencode-psalm
 
 jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
-      publish: ${{ steps.release.outputs.publish }}
+      plugins: ${{ steps.release.outputs.plugins }}
+      registry: ${{ steps.release.outputs.registry }}
+      npm: ${{ steps.release.outputs.npm }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
       - id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,17 +46,49 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if ! gh api "repos/vimeo/psalm/contents/src/Psalm/Internal/Cli/Mcp.php?ref=$version" --silent 2>/dev/null; then
             echo "::notice::Psalm $version has no MCP server"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          elif curl --silent --fail --output /dev/null \
-            "https://registry.modelcontextprotocol.io/v0/servers/${SERVER_NAME/\//%2F}/versions/$version"; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The plugins follow the newest Psalm release: an older one gets no tag, and never lowers their version
+          current=$(jq -r .version .claude-plugin/plugin.json)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
+            if gh release view "v$version" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              plugins=released
+            else
+              plugins=release
+            fi
+          elif [ "$(printf '%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$version" ]; then
+            plugins=release
           else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::The plugins are at $current, so Psalm $version gets no plugin release"
+            plugins=none
+          fi
+          echo "plugins=$plugins" >> "$GITHUB_OUTPUT"
+
+          if curl --silent --fail --output /dev/null \
+            "https://registry.modelcontextprotocol.io/v0/servers/${SERVER_NAME/\//%2F}/versions/$version"; then
+            echo "registry=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "registry=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          # npm trusted publishing needs the package to exist: its first version is published by hand
+          if [ "$plugins" = none ]; then
+            echo "npm=false" >> "$GITHUB_OUTPUT"
+          elif ! npm view "$PACKAGE" name > /dev/null 2>&1; then
+            echo "::warning::$PACKAGE is not on npm yet: publish it once by hand, and add release.yml as its trusted publisher"
+            echo "npm=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(npm view "$PACKAGE@$version" version 2>/dev/null)" ]; then
+            echo "npm=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm=true" >> "$GITHUB_OUTPUT"
           fi
 
   publish:
     needs: check
-    if: needs.check.outputs.publish == 'true'
+    if: >-
+      needs.check.outputs.plugins == 'release' || needs.check.outputs.registry == 'true'
+      || needs.check.outputs.npm == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -62,13 +101,47 @@ jobs:
       MCP_PUBLISHER_VERSION: v1.8.21
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
 
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.5'
           coverage: none
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+
+      - name: Release the plugins
+        if: needs.check.outputs.plugins == 'release'
+        run: |
+          if ! git rev-parse --quiet --verify "refs/tags/v$VERSION" > /dev/null; then
+            for file in .claude-plugin/plugin.json .cursor-plugin/plugin.json gemini-extension.json package.json; do
+              jq --arg v "$VERSION" '.version = $v' "$file" > "$file.new"
+              mv "$file.new" "$file"
+            done
+            composer install --no-interaction --no-progress
+            vendor/bin/phpunit tests
+            if ! git diff --quiet; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
+              git commit --quiet --all --message "Release $VERSION, with Psalm $VERSION"
+            fi
+            git tag "v$VERSION"
+            git push --atomic origin HEAD:main "v$VERSION"
+          fi
+          gh release create "v$VERSION" --verify-tag --latest \
+            --title "$VERSION" \
+            --notes "The plugins, released with [Psalm $VERSION](https://github.com/vimeo/psalm/releases/tag/$VERSION). They run the Psalm of your project."
+
+      - name: Check out the plugins' release
+        if: needs.check.outputs.plugins != 'none'
+        run: git checkout --quiet "v$VERSION"
+
       - name: Download the phar
+        if: needs.check.outputs.registry == 'true'
         run: |
           mkdir -p build/mcpb/scripts
           gh release download "$VERSION" -R vimeo/psalm -p psalm.phar -D build/mcpb
@@ -77,6 +150,7 @@ jobs:
           test "sha256:$(sha256sum build/mcpb/psalm.phar | cut -d' ' -f1)" = "$expected"
 
       - name: Build the MCP bundle
+        if: needs.check.outputs.registry == 'true'
         run: |
           cp scripts/server.php build/mcpb/scripts/
           cp LICENSE README.md build/mcpb/
@@ -87,9 +161,12 @@ jobs:
           npx --yes "@anthropic-ai/mcpb@$MCPB_VERSION" pack build/mcpb "build/psalm-$VERSION.mcpb"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        if: needs.check.outputs.registry == 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: needs.check.outputs.registry == 'true'
 
       - name: Build the image
+        if: needs.check.outputs.registry == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: build/mcpb
@@ -98,17 +175,20 @@ jobs:
           tags: psalm-mcp:smoke
 
       - name: Check the image
+        if: needs.check.outputs.registry == 'true'
         run: |
           php registry/smoke.php docker run -i --rm --mount 'type=bind,src={project},dst={project}' \
             --workdir '{project}' psalm-mcp:smoke
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: needs.check.outputs.registry == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
       - name: Push the image
+        if: needs.check.outputs.registry == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: build/mcpb
@@ -117,17 +197,21 @@ jobs:
           push: true
           tags: ${{ env.IMAGE }}:${{ env.VERSION }},${{ env.IMAGE }}:latest
 
+      # Not on the plugins' release: Gemini CLI would install its only asset as the extension
       - name: Attach the bundle to a release
+        if: needs.check.outputs.registry == 'true'
         run: |
           if gh release view "mcp-$VERSION" > /dev/null 2>&1; then
             gh release upload "mcp-$VERSION" "build/psalm-$VERSION.mcpb" --clobber
           else
-            gh release create "mcp-$VERSION" "build/psalm-$VERSION.mcpb" --target "$GITHUB_SHA" --latest=false \
+            gh release create "mcp-$VERSION" "build/psalm-$VERSION.mcpb" --target "$(git rev-parse HEAD)" \
+              --latest=false \
               --title "Psalm $VERSION MCP server" \
               --notes "The MCP server of [Psalm $VERSION](https://github.com/vimeo/psalm/releases/tag/$VERSION) as an MCP bundle, and as the image \`$IMAGE:$VERSION\`."
           fi
 
       - name: Write server.json
+        if: needs.check.outputs.registry == 'true'
         run: |
           jq --arg v "$VERSION" \
             --arg bundle "https://github.com/${{ github.repository }}/releases/download/mcp-$VERSION/psalm-$VERSION.mcpb" \
@@ -140,8 +224,10 @@ jobs:
           cat server.json
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4
+        if: needs.check.outputs.registry == 'true'
 
       - name: Download mcp-publisher
+        if: needs.check.outputs.registry == 'true'
         run: |
           archive=mcp-publisher_linux_amd64.tar.gz
           base_url="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
@@ -154,6 +240,13 @@ jobs:
           tar xzf "$archive" mcp-publisher
 
       - name: Publish to the MCP registry
+        if: needs.check.outputs.registry == 'true'
         run: |
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
+
+      - name: Publish the OpenCode package to npm
+        if: needs.check.outputs.npm == 'true'
+        run: |
+          test "$(jq -r .version package.json)" = "$VERSION"
+          npm publish --provenance --access public

@@ -63,7 +63,11 @@ packages that bring a `psalm.phar` for projects without Psalm:
 
 ## Releasing
 
-Set the same version in `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `gemini-extension.json` and
-`package.json`, and tag it. The `v*` tag publishes the OpenCode package to npm (`npm.yml`).
+The plugins are released with each Psalm release, under its version. Within an hour of the release, `release.yml`
+sets the version in `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `gemini-extension.json` and
+`package.json` on `main`, tags it `vVERSION`, creates the GitHub release that Gemini CLI installs, and publishes the
+OpenCode package to npm. It also publishes the MCP bundle (in the `mcp-VERSION` release), the image and the registry
+entry, with the release's `psalm.phar`. Changes merged into `main` ship with the next Psalm release.
 
-`registry.yml` publishes the MCP bundle, the image and the registry entry of each Psalm release, with its version.
+Run the workflow by hand, with a Psalm version or without one (the latest), to finish a release that failed: it skips
+what is already published.
