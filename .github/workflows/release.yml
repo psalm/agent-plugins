@@ -254,8 +254,10 @@ jobs:
 
   # awesome-copilot (a marketplace built into Copilot CLI) lists one version of the plugins, approved by its maintainers.
   # Once it lists them, each release proposes its own in a pull request from the fork of the owner of
-  # CATALOG_TOKEN, a token that can fork public repositories and open pull requests in them. A job of its own,
-  # with no permissions: it only edits awesome-copilot's JSON, and runs none of its code.
+  # CATALOG_TOKEN, a token that can fork public repositories and open pull requests in them: a classic token with
+  # public_repo of a bot account that can push nowhere else, since that scope reaches every public repository its
+  # account can push to. A job of its own, with no permissions: it only edits awesome-copilot's JSON, and runs none of
+  # its code.
   awesome-copilot:
     needs: [check, publish]
     if: >-
