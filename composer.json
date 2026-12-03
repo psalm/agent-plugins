@@ -1,6 +1,6 @@
 {
   "name": "psalm/agent-plugins",
-  "description": "Psalm plugins for AI coding agents",
+  "description": "Psalm plugins for AI coding agents: PHP security analysis (taint analysis) and static analysis",
   "license": "MIT",
   "require-dev": {
     "php": ">=8.2",

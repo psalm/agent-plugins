@@ -1,6 +1,6 @@
 {
   "name": "opencode-psalm",
-  "description": "Psalm for OpenCode: the Psalm MCP server and skill, and on OpenCode 1 the Psalm language server",
+  "description": "PHP security analysis with Psalm for OpenCode: taint analysis finds SQL injection, XSS, command injection, path traversal, SSRF and other vulnerabilities, with the path of each from user input to the dangerous call, on top of Psalm's type checks. The Psalm MCP server and skill, and on OpenCode 1 the Psalm language server.",
   "type": "module",
   "main": "opencode/index.js",
   "exports": {
@@ -17,6 +17,8 @@
     "opencode-plugin",
     "psalm",
     "php",
+    "security",
+    "taint-analysis",
     "static-analysis"
   ],
   "version": "1.0.0",
