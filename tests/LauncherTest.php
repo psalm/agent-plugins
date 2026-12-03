@@ -101,6 +101,34 @@ final class LauncherTest extends TestCase
         self::assertSame('--language-server', $this->launch($this->dir, mode: 'lsp'));
     }
 
+    public function testRunsTheServersOfACheckoutOfPsalm(): void
+    {
+        $this->writeCheckout();
+
+        self::assertSame("checkout\n", $this->launch($this->dir));
+        self::assertSame("checkout language server\n", $this->launch($this->dir, mode: 'lsp'));
+        self::assertSame("checkout\n", $this->launch($this->dir . '/src'));
+    }
+
+    public function testRunsACheckoutOfPsalmWithItsConfiguredVendorDirectory(): void
+    {
+        $this->writeCheckout(vendor: 'lib');
+        file_put_contents($this->dir . '/composer.json', '{"name": "vimeo/psalm", "config": {"vendor-dir": "lib"}}');
+
+        self::assertSame("checkout\n", $this->launch($this->dir));
+    }
+
+    public function testDoesNotTakeAnotherProjectWithAPsalmScriptForACheckoutOfPsalm(): void
+    {
+        $this->writeCheckout();
+        file_put_contents($this->dir . '/composer.json', '{"name": "acme/app"}');
+
+        $output = $this->launch($this->dir, input: self::LIST . self::CALL);
+
+        self::assertStringContainsString('Psalm is not installed in', $output);
+        self::assertStringContainsString('"name":"psalm_install"', $output);
+    }
+
     public function testRunsThePsalmOfTheConfiguredVendorDirectory(): void
     {
         $this->writeProject('tools', 'tool', vendor: 'lib');
@@ -384,6 +412,17 @@ final class LauncherTest extends TestCase
         self::assertStringContainsString('has no MCP server', $lines[3]);
     }
 
+    public function testSaysWhenACheckoutOfPsalmHasNoDependencies(): void
+    {
+        $this->writeCheckout();
+        unlink($this->dir . '/vendor/autoload.php');
+
+        $output = $this->launch($this->dir, input: self::LIST . self::CALL);
+
+        self::assertStringContainsString('Install them with `composer install`', $output);
+        self::assertStringNotContainsString('psalm_install', $output);
+    }
+
     public function testSaysWhenComposerFails(): void
     {
         file_put_contents($this->dir . '/composer.json', '{}');
@@ -472,6 +511,18 @@ final class LauncherTest extends TestCase
         self::assertStringContainsString('`composer require --dev vimeo/psalm:^7`', $this->launch($this->dir));
     }
 
+    public function testSaysWhenACheckoutOfPsalmHasNoMcpServer(): void
+    {
+        $this->writeCheckout();
+        unlink($this->dir . '/psalm-mcp');
+
+        $output = $this->launch($this->dir, input: self::LIST . self::CALL);
+
+        self::assertStringContainsString('has no MCP server: switch to a branch of Psalm 7.25 or later', $output);
+        self::assertStringNotContainsString('psalm_install', $output);
+        self::assertSame("checkout language server\n", $this->launch($this->dir, mode: 'lsp'));
+    }
+
     private function writeComposer(string $code): string
     {
         $bin = $this->dir . '/bin';
@@ -489,6 +540,20 @@ final class LauncherTest extends TestCase
         file_put_contents($dir . '/psalm.xml', '');
         file_put_contents($package . '/psalm', '');
         file_put_contents($package . '/psalm-mcp', $line . "\n");
+    }
+
+    /** A clone of vimeo/psalm, whose dependencies Composer installed */
+    private function writeCheckout(string $vendor = 'vendor'): void
+    {
+        mkdir($this->dir . '/' . $vendor, 0777, true);
+        mkdir($this->dir . '/.git');
+        mkdir($this->dir . '/src');
+        file_put_contents($this->dir . '/composer.json', '{"name": "vimeo/psalm"}');
+        file_put_contents($this->dir . '/psalm.xml.dist', '');
+        file_put_contents($this->dir . '/' . $vendor . '/autoload.php', '');
+        file_put_contents($this->dir . '/psalm', '');
+        file_put_contents($this->dir . '/psalm-mcp', "checkout\n");
+        file_put_contents($this->dir . '/psalm-language-server', "checkout language server\n");
     }
 
     /**

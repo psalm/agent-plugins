@@ -51,9 +51,10 @@ packages that bring a `psalm.phar` for projects without Psalm:
 
 ## What the plugin runs and sends
 
-- `php scripts/server.php` starts when the agent does. It looks for the Psalm of the project (in `vendor/`,
-  `vendor-bin/*/vendor/`, `tools/`, the global Composer packages, then the `PATH`) and runs its MCP server
-  (`psalm-mcp`) or, in Claude Code, its language server (`psalm-language-server`), in the project directory.
+- `php scripts/server.php` starts when the agent does. It looks for the Psalm of the project (the project itself in
+  a checkout of Psalm, then `vendor/`, `vendor-bin/*/vendor/`, `tools/`, the global Composer packages, then the
+  `PATH`) and runs its MCP server (`psalm-mcp`) or, in Claude Code, its language server (`psalm-language-server`), in
+  the project directory.
 - In a Composer project without Psalm, the MCP server says how to install it, and offers `psalm_install`, which the
   agent should call only after you agree. It runs `composer require --dev vimeo/psalm` (which changes `composer.json`
   and `composer.lock`, downloads from Packagist and GitHub, and runs the project's Composer scripts), then

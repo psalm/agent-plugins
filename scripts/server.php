@@ -6,12 +6,13 @@ const USAGE = <<<'TXT'
 Usage: php server.php mcp|lsp [PROJECT_DIR]
 
 Starts the Psalm of a PHP project as an MCP server (mcp) or a language server (lsp), on stdin and stdout.
-It looks for Psalm in the project (vendor/vimeo/psalm, psalm/phar, vendor-bin/*, tools/*), in the global
-Composer packages, on the PATH, then for a psalm.phar in the directory above this script. PROJECT_DIR defaults to
-$CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current directory, then $PWD, leaving out the directory of the plugin.
-Arguments after PROJECT_DIR are passed on to the server. In a Composer project without Psalm, the MCP server offers
-the tool psalm_install, which installs Psalm with Composer and creates its psalm.xml. Without Psalm, the MCP server
-looks for it again at each request, and hands the client over to the Psalm MCP server once there is one.
+It looks for Psalm in the project (itself in a checkout of Psalm, vendor/vimeo/psalm, psalm/phar, vendor-bin/*,
+tools/*), in the global Composer packages, on the PATH, then for a psalm.phar in the directory above this script.
+PROJECT_DIR defaults to $CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current directory, then $PWD, leaving out the
+directory of the plugin. Arguments after PROJECT_DIR are passed on to the server. In a Composer project without Psalm,
+the MCP server offers the tool psalm_install, which installs Psalm with Composer and creates its psalm.xml. Without
+Psalm, the MCP server looks for it again at each request, and hands the client over to the Psalm MCP server once there
+is one.
 
 Environment:
   PSALM_PROJECT_DIR  The directory of the project, instead of PROJECT_DIR
@@ -129,18 +130,41 @@ function isInside(string $path, string $dir): bool
 }
 
 /**
+ * @return array<array-key, mixed>|null the composer.json of the project
+ */
+function readComposerJson(string $root): ?array
+{
+    $composer = is_file($root . '/composer.json')
+        ? json_decode((string) file_get_contents($root . '/composer.json'), true)
+        : null;
+
+    return is_array($composer) ? $composer : null;
+}
+
+/**
+ * @return string the vendor directory of the project, relative to it
+ */
+function getVendorDir(string $root): string
+{
+    $vendor_dir = readComposerJson($root)['config']['vendor-dir'] ?? null;
+
+    return is_string($vendor_dir) ? $vendor_dir : 'vendor';
+}
+
+/**
+ * Whether the project is Psalm itself, which Composer can't install as its own dependency
+ */
+function isPsalmCheckout(string $root): bool
+{
+    return (readComposerJson($root)['name'] ?? null) === 'vimeo/psalm' && is_file($root . '/psalm');
+}
+
+/**
  * @return list<string> the directories that may hold a Composer installation of Psalm, best first
  */
 function getVendorDirs(string $root): array
 {
-    $vendor_dir = 'vendor';
-    $composer = is_file($root . '/composer.json')
-        ? json_decode((string) file_get_contents($root . '/composer.json'), true)
-        : null;
-    if (is_array($composer) && is_string($composer['config']['vendor-dir'] ?? null)) {
-        $vendor_dir = $composer['config']['vendor-dir'];
-    }
-
+    $vendor_dir = getVendorDir($root);
     $dirs = isInside($root . '/' . $vendor_dir, $root) ? [realpath($root . '/' . $vendor_dir)] : [];
     foreach ([...getDirectories($root . '/vendor-bin'), ...getDirectories($root . '/tools')] as $dir) {
         if (isInside($dir . '/vendor', $root) && !file_exists($dir . '/.git')) {
@@ -173,6 +197,24 @@ function getVendorDirs(string $root): array
 function findServer(string $mode, string $root, ?string &$problem): ?array
 {
     $php = getenv('PSALM_PHP') ?: PHP_BINARY;
+    if (isPsalmCheckout($root)) {
+        if (!is_file($root . '/' . getVendorDir($root) . '/autoload.php')) {
+            $problem = 'The dependencies of Psalm are not installed in ' . $root . '. Install them with'
+                . ' `composer install`, ' . ($mode === 'mcp'
+                    ? 'and call psalm_check again.'
+                    : 'and restart the agent.');
+            return null;
+        }
+        if ($mode === 'lsp') {
+            return [$php, $root . '/psalm-language-server'];
+        }
+        if (is_file($root . '/psalm-mcp')) {
+            return [$php, $root . '/psalm-mcp'];
+        }
+        $problem = 'The Psalm in ' . $root . ' has no MCP server: switch to a branch of Psalm 7.25 or later.';
+        return null;
+    }
+
     $outdated = null;
     foreach (getVendorDirs($root) as $vendor_dir) {
         // another Psalm of the project may serve, but not one outside it, whose version the project doesn't choose
@@ -257,10 +299,15 @@ function getUpdateCommand(string $vendor_dir, string $root): string
 }
 
 /**
- * @return string|null the directory of the Psalm package that Composer installed for the project
+ * @return string|null the directory of the Psalm package of the project: the project itself in a checkout of Psalm,
+ *                     else the one Composer installed
  */
 function findPackage(string $root): ?string
 {
+    if (isPsalmCheckout($root)) {
+        return $root;
+    }
+
     foreach (getVendorDirs($root) as $vendor_dir) {
         if (is_file($vendor_dir . '/vimeo/psalm/psalm')) {
             return $vendor_dir . '/vimeo/psalm';
