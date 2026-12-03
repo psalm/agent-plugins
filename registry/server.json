@@ -1,0 +1,59 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.psalm/psalm",
+  "title": "Psalm",
+  "description": "Psalm static analysis for PHP: check code, inspect types, find references, explain issues",
+  "version": "0.0.0",
+  "websiteUrl": "https://psalm.dev/docs/running_psalm/ai_agents/",
+  "repository": {
+    "url": "https://github.com/psalm/agent-plugins",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "",
+      "fileSha256": "",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "oci",
+      "identifier": "",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--mount",
+          "description": "The PHP project, mounted at its own path",
+          "value": "type=bind,src={project},dst={project}",
+          "isRequired": true,
+          "variables": {
+            "project": {
+              "description": "The directory of the PHP project that Psalm analyzes",
+              "format": "filepath",
+              "isRequired": true
+            }
+          }
+        },
+        {
+          "type": "named",
+          "name": "--workdir",
+          "description": "The PHP project",
+          "value": "{project}",
+          "isRequired": true,
+          "variables": {
+            "project": {
+              "description": "The directory of the PHP project that Psalm analyzes",
+              "format": "filepath",
+              "isRequired": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
