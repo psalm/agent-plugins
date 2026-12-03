@@ -1,0 +1,15 @@
+{
+  "lspServers": {
+    "psalm": {
+      "command": "php",
+      "args": [
+        "scripts/server.php",
+        "lsp"
+      ],
+      "cwd": "${PLUGIN_ROOT}",
+      "fileExtensions": {
+        ".php": "php"
+      }
+    }
+  }
+}

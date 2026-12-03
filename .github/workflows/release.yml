@@ -118,7 +118,7 @@ jobs:
         if: needs.check.outputs.plugins == 'release'
         run: |
           if ! git rev-parse --quiet --verify "refs/tags/v$VERSION" > /dev/null; then
-            for file in .claude-plugin/plugin.json .cursor-plugin/plugin.json gemini-extension.json package.json; do
+            for file in .claude-plugin/plugin.json .cursor-plugin/plugin.json plugin.json gemini-extension.json package.json; do
               jq --arg v "$VERSION" '.version = $v' "$file" > "$file.new"
               mv "$file.new" "$file"
             done

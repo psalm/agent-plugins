@@ -18,6 +18,19 @@ final class ManifestTest extends TestCase
         self::assertSame($version, self::readJson('gemini-extension.json')['version'] ?? null);
         self::assertSame($version, self::readJson('package.json')['version'] ?? null);
         self::assertSame($version, self::readJson('.cursor-plugin/plugin.json')['version'] ?? null);
+        self::assertSame($version, self::readJson('plugin.json')['version'] ?? null);
+    }
+
+    public function testTheAgentPluginsManifestDescribesThePluginAsTheClaudeOneDoes(): void
+    {
+        $plugin = self::readJson('.claude-plugin/plugin.json');
+        $fields = ['name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords'];
+
+        self::assertSame(
+            ['$schema' => 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json']
+                + array_intersect_key($plugin, array_flip($fields)),
+            self::readJson('plugin.json'),
+        );
     }
 
     public function testThePluginsStartTheLauncher(): void
@@ -33,6 +46,22 @@ final class ManifestTest extends TestCase
             'extensionToLanguage' => ['.php' => 'php'],
             'startupTimeout' => 300_000,
         ]], $plugin['lspServers'] ?? null);
+
+        // Copilot CLI loads these instead of .claude-plugin/plugin.json, as the root plugin.json is an Agent Plugin's
+        self::assertSame([
+            '$schema' => 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+            'mcpServers' => ['psalm' => [
+                'type' => 'stdio',
+                'command' => 'php',
+                'args' => ['${PLUGIN_ROOT}/scripts/server.php', 'mcp'],
+            ]],
+        ], self::readJson('mcp.json'));
+        self::assertSame(['lspServers' => ['psalm' => [
+            'command' => 'php',
+            'args' => ['scripts/server.php', 'lsp'],
+            'cwd' => '${PLUGIN_ROOT}',
+            'fileExtensions' => ['.php' => 'php'],
+        ]]], self::readJson('com.github.copilot/lsp.json'));
 
         self::assertSame(['psalm' => [
             'command' => 'php',
