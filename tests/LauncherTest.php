@@ -324,11 +324,29 @@ final class LauncherTest extends TestCase
         self::assertStringContainsString('Or call psalm_install', $output);
     }
 
-    public function testDoesNotOfferToInstallPsalmOutsideAComposerProject(): void
+    public function testOffersToInstallPsalmOutsideAComposerProject(): void
     {
         $output = $this->launch($this->dir, input: self::LIST . self::CALL);
 
+        self::assertStringContainsString('"name":"psalm_install"', $output);
+        self::assertStringContainsString('Or call psalm_install', $output);
+    }
+
+    public function testDoesNotOfferToInstallPsalmInTheHomeDirectory(): void
+    {
+        $output = $this->launch($this->dir, ['HOME' => $this->dir], input: self::LIST . self::CALL);
+
         self::assertStringNotContainsString('psalm_install', $output);
+    }
+
+    public function testInstallsPsalmOutsideAComposerProject(): void
+    {
+        $bin = $this->writeComposer(self::COMPOSER);
+
+        $output = $this->launch($this->dir, ['PATH' => $bin], input: self::INSTALL);
+
+        self::assertStringContainsString('"isError":false', $output);
+        self::assertStringContainsString('which created composer.json and composer.lock', $output);
     }
 
     public function testInstallsPsalmThenHandsTheClientOverToItsServer(): void
@@ -367,21 +385,6 @@ final class LauncherTest extends TestCase
         self::assertStringContainsString('Psalm is installed in the project now', $lines[0]);
         self::assertSame('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}', $lines[1]);
         self::assertSame('project', $lines[2]);
-        $this->stop();
-    }
-
-    public function testOffersToInstallPsalmOnceTheProjectHasAComposerJson(): void
-    {
-        $this->start($this->dir);
-
-        self::assertStringNotContainsString('psalm_install', $this->request(self::INITIALIZE . self::LIST, 2)[1]);
-
-        file_put_contents($this->dir . '/composer.json', '{}');
-        $lines = $this->request(self::CALL, 2);
-
-        self::assertStringContainsString('Or call psalm_install', $lines[0]);
-        self::assertSame('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}', $lines[1]);
-        self::assertStringContainsString('"name":"psalm_install"', $this->request(self::LIST, 1)[0]);
         $this->stop();
     }
 
