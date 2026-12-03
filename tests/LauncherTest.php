@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Psalm\AgentPlugins\Tests;
 
 use FilesystemIterator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -369,6 +370,57 @@ final class LauncherTest extends TestCase
         unlink($this->dir . '/vendor/vimeo/psalm/psalm-mcp');
 
         self::assertStringContainsString('has no MCP server', $this->launch($this->dir));
+    }
+
+    public function testRunsTheMcpServerOfATool(): void
+    {
+        // an older Psalm left in vendor/ after the project moved Psalm to a bamarni-bin tool
+        $this->writeProject('', 'project');
+        unlink($this->dir . '/vendor/vimeo/psalm/psalm-mcp');
+        $this->writeProject('vendor-bin/psalm', 'tool');
+
+        self::assertSame("tool\n", $this->launch($this->dir));
+    }
+
+    public function testDoesNotRunAGlobalPsalmInPlaceOfThatOfTheProject(): void
+    {
+        $this->writeProject('project', 'project');
+        unlink($this->dir . '/project/vendor/vimeo/psalm/psalm-mcp');
+        $this->writeProject('global', 'global');
+
+        $output = $this->launch($this->dir . '/project', ['COMPOSER_HOME' => $this->dir . '/global']);
+
+        self::assertStringContainsString('has no MCP server', $output);
+        self::assertStringContainsString('`composer require --dev vimeo/psalm:^7`', $output);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideUpdateCommands(): iterable
+    {
+        yield 'bamarni-bin' => ['vendor-bin/psalm', '`composer bin psalm require --dev vimeo/psalm:^7`'];
+        yield 'tools' => ['tools/psalm', '`composer require --dev vimeo/psalm:^7 --working-dir=tools/psalm`'];
+    }
+
+    #[DataProvider('provideUpdateCommands')]
+    public function testSaysHowToUpdateThePsalmOfATool(string $path, string $command): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{}');
+        $this->writeProject($path, 'tool');
+        file_put_contents($this->dir . '/' . $path . '/composer.json', '{}');
+        unlink($this->dir . '/' . $path . '/vendor/vimeo/psalm/psalm-mcp');
+
+        self::assertStringContainsString($command, $this->launch($this->dir));
+    }
+
+    public function testSaysHowToUpdateThePsalmOfAConfiguredVendorDirectory(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{"config": {"vendor-dir": "lib/vendor"}}');
+        $this->writeProject('', 'project', 'lib/vendor');
+        unlink($this->dir . '/lib/vendor/vimeo/psalm/psalm-mcp');
+
+        self::assertStringContainsString('`composer require --dev vimeo/psalm:^7`', $this->launch($this->dir));
     }
 
     private function writeComposer(string $code): string
