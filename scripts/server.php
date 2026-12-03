@@ -172,7 +172,13 @@ function getVendorDirs(string $root): array
 function findServer(string $mode, string $root, ?string &$problem): ?array
 {
     $php = getenv('PSALM_PHP') ?: PHP_BINARY;
+    $outdated = null;
     foreach (getVendorDirs($root) as $vendor_dir) {
+        // another Psalm of the project may serve, but not one outside it, whose version the project doesn't choose
+        if ($outdated !== null && !isInside($vendor_dir, $root)) {
+            break;
+        }
+
         $package = $vendor_dir . '/vimeo/psalm';
         if (is_file($package . '/psalm')) {
             if ($mode === 'lsp') {
@@ -181,15 +187,21 @@ function findServer(string $mode, string $root, ?string &$problem): ?array
             if (is_file($package . '/psalm-mcp')) {
                 return [$php, $package . '/psalm-mcp'];
             }
-            $problem = 'The Psalm in ' . $package . ' has no MCP server: update it to the latest Psalm 7 with'
-                . ' `composer require --dev vimeo/psalm:^7`.';
-            return null;
+            // such as an older Psalm left in vendor/ after the project moved Psalm to a bamarni-bin tool
+            $outdated ??= $vendor_dir;
+            continue;
         }
 
         $phar = $vendor_dir . '/psalm/phar/psalm.phar';
         if (is_file($phar)) {
             return [$php, $phar, $mode === 'lsp' ? '--language-server' : '--mcp'];
         }
+    }
+
+    if ($outdated !== null) {
+        $problem = 'The Psalm in ' . $outdated . '/vimeo/psalm has no MCP server: update it to the latest Psalm 7'
+            . ' with `' . getUpdateCommand($outdated, $root) . '`.';
+        return null;
     }
 
     $path = getenv('PATH');
@@ -215,6 +227,29 @@ function findServer(string $mode, string $root, ?string &$problem): ?array
     $problem = 'Psalm is not installed in ' . $root . '. Install it with `composer require --dev vimeo/psalm`, then'
         . ' create its config with `vendor/bin/psalm --init`, and restart the agent.';
     return null;
+}
+
+/**
+ * The command that updates the Psalm of the vendor directory: that of a bamarni-bin or tools/ project updates it there,
+ * since requiring Psalm in the project itself brings back the conflicts that such a directory avoids
+ */
+function getUpdateCommand(string $vendor_dir, string $root): string
+{
+    if (!isInside($vendor_dir, $root)) {
+        return 'composer global require vimeo/psalm:^7';
+    }
+
+    $dir = (string) realpath(dirname($vendor_dir));
+    // the root, or a vendor-dir of its composer.json, such as lib/vendor
+    if ($dir === $root || !is_file($dir . '/composer.json')) {
+        return 'composer require --dev vimeo/psalm:^7';
+    }
+
+    $relative = strtr(substr($dir, strlen($root) + 1), '\\', '/');
+
+    return dirname($relative) === 'vendor-bin'
+        ? 'composer bin ' . basename($relative) . ' require --dev vimeo/psalm:^7'
+        : 'composer require --dev vimeo/psalm:^7 --working-dir=' . $relative;
 }
 
 /**
