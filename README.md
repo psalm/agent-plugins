@@ -59,7 +59,8 @@ packages that bring a `psalm.phar` for projects without Psalm:
   and `composer.lock`, downloads from Packagist and GitHub, and runs the project's Composer scripts), then
   `psalm --init` if there is no `psalm.xml`, and hands the session over to the Psalm MCP server, without a restart.
   `psalm --init` picks the `errorLevel` at which the project has few issues now; the agent is told that the issues of
-  the stricter levels are bugs to fix too, up to `errorLevel="1"`.
+  the stricter levels are bugs too, to fix in the files it changes, and to offer to bring the project to
+  `errorLevel="1"`.
 - Psalm loads the project's Composer autoloader and the Psalm plugins in its `psalm.xml`, so use the plugin in
   projects you trust. `psalm_check` without paths runs the project's `psalm` command.
 - The skill runs the scripts of the skill that the project's Psalm ships, in `vendor/vimeo/psalm/skills/psalm`.

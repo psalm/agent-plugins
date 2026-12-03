@@ -294,8 +294,10 @@ function getLevelNote(string $config): string
         . ' starts, not where it stays: the issues of the stricter levels, from 1 to ' . ($level - 1) . ', are'
         . ' only INFO in what psalm_check reports, or not reported at all, and they are not minor: they are bugs'
         . ' and possible vulnerabilities like any error, such as a value that may be null, or a call on a mixed'
-        . ' value, which the taint analysis can\'t follow. All of them must be fixed: once the project passes, lower'
-        . ' errorLevel by one without asking, and fix what the new level reports, until it is 1.';
+        . ' value, which the taint analysis can\'t follow. Fix those of the files you change like errors. When your'
+        . ' task is done, tell the user the level, and offer to bring the project to errorLevel 1; when the request'
+        . ' is about Psalm, a cleanup or strictness, or the user agrees, lower errorLevel by one each time the'
+        . ' project passes, and fix what the new level reports, until it is 1.';
 }
 
 /**
