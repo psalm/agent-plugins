@@ -30,3 +30,30 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
       - run: npx --yes @anthropic-ai/claude-code plugin validate --profile directory .
+
+  registry:
+    # The MCP bundle and the image that registry.yml publishes, with the phar of Psalm's master branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          coverage: none
+      - name: Build and check the MCP bundle
+        run: |
+          mkdir -p build/mcpb/scripts
+          curl --fail --location --silent --show-error --output build/mcpb/psalm.phar \
+            https://github.com/psalm/phar/raw/master/psalm.phar
+          cp scripts/server.php build/mcpb/scripts/
+          cp LICENSE README.md build/mcpb/
+          cp .claude-plugin/icon.png build/mcpb/icon.png
+          jq '.version = "0.0.1"' registry/manifest.json > build/mcpb/manifest.json
+          php registry/smoke.php php "$PWD/build/mcpb/scripts/server.php" mcp '{project}'
+          npx --yes @anthropic-ai/mcpb@2.1.2 validate build/mcpb/manifest.json
+          npx --yes @anthropic-ai/mcpb@2.1.2 pack build/mcpb build/psalm.mcpb
+      - name: Build and check the image
+        run: |
+          docker build --tag psalm-mcp:smoke --file registry/Dockerfile build/mcpb
+          php registry/smoke.php docker run -i --rm --mount 'type=bind,src={project},dst={project}' \
+            --workdir '{project}' psalm-mcp:smoke

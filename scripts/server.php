@@ -7,8 +7,8 @@ Usage: php server.php mcp|lsp [PROJECT_DIR]
 
 Starts the Psalm of a PHP project as an MCP server (mcp) or a language server (lsp), on stdin and stdout.
 It looks for Psalm in the project (vendor/vimeo/psalm, psalm/phar, vendor-bin/*, tools/*), in the global
-Composer packages, then on the PATH. PROJECT_DIR defaults to $CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current
-directory, then $PWD, leaving out the directory of the plugin.
+Composer packages, on the PATH, then for a psalm.phar in the directory above this script. PROJECT_DIR defaults to
+$CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current directory, then $PWD, leaving out the directory of the plugin.
 Arguments after PROJECT_DIR are passed on to the server.
 
 Environment:
@@ -203,6 +203,12 @@ function findServer(string $mode, string $root, ?string &$problem): ?array
                 return [$dir . '/' . $name, $mode === 'lsp' ? '--language-server' : '--mcp'];
             }
         }
+    }
+
+    // the PHAR that an MCP bundle or the container image ships beside the launcher
+    $bundled = dirname(__DIR__) . '/psalm.phar';
+    if (is_file($bundled)) {
+        return [$php, $bundled, $mode === 'lsp' ? '--language-server' : '--mcp'];
     }
 
     $problem = 'Psalm is not installed in ' . $root . '. Install it with `composer require --dev vimeo/psalm`, then'
