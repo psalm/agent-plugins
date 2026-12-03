@@ -38,6 +38,15 @@ final class LauncherTest extends TestCase
 
     private string $dir;
 
+    /** @var resource|null the launcher of start() */
+    private $process = null;
+
+    /** @var array<int, resource> */
+    private array $pipes = [];
+
+    /** What the launcher of start() printed after the last line request() returned */
+    private string $output = '';
+
     protected function setUp(): void
     {
         $dir = tempnam(sys_get_temp_dir(), 'psalm-launcher-');
@@ -49,6 +58,14 @@ final class LauncherTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->process !== null) {
+            // after a failed assertion: the launcher exits once its input closes
+            foreach ($this->pipes as $pipe) {
+                fclose($pipe);
+            }
+            proc_close($this->process);
+        }
+
         $files = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($this->dir, FilesystemIterator::SKIP_DOTS),
             RecursiveIteratorIterator::CHILD_FIRST,
@@ -308,6 +325,38 @@ final class LauncherTest extends TestCase
         self::assertSame('psalm-mcp read: ' . trim(self::LIST), $lines[2]);
     }
 
+    public function testHandsTheClientOverToAPsalmInstalledWhileItRuns(): void
+    {
+        $this->start($this->dir);
+
+        self::assertStringContainsString('Psalm is not installed', $this->request(self::INITIALIZE . self::CALL, 2)[1]);
+
+        // the agent or the user installs Psalm
+        $this->writeProject('', 'project');
+        $lines = $this->request(self::CALL, 3);
+
+        self::assertStringContainsString('"isError":false', $lines[0]);
+        self::assertStringContainsString('Psalm is installed in the project now', $lines[0]);
+        self::assertSame('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}', $lines[1]);
+        self::assertSame('project', $lines[2]);
+        $this->stop();
+    }
+
+    public function testOffersToInstallPsalmOnceTheProjectHasAComposerJson(): void
+    {
+        $this->start($this->dir);
+
+        self::assertStringNotContainsString('psalm_install', $this->request(self::INITIALIZE . self::LIST, 2)[1]);
+
+        file_put_contents($this->dir . '/composer.json', '{}');
+        $lines = $this->request(self::CALL, 2);
+
+        self::assertStringContainsString('Or call psalm_install', $lines[0]);
+        self::assertSame('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}', $lines[1]);
+        self::assertStringContainsString('"name":"psalm_install"', $this->request(self::LIST, 1)[0]);
+        $this->stop();
+    }
+
     public function testKeepsTheConfigOfTheProject(): void
     {
         file_put_contents($this->dir . '/composer.json', '{}');
@@ -440,6 +489,81 @@ final class LauncherTest extends TestCase
         file_put_contents($dir . '/psalm.xml', '');
         file_put_contents($package . '/psalm', '');
         file_put_contents($package . '/psalm-mcp', $line . "\n");
+    }
+
+    /**
+     * Starts the launcher for a client that sends requests, reads the answers, and changes the project in between
+     */
+    private function start(string $project): void
+    {
+        $nowhere = $this->dir . '/nowhere';
+        $process = proc_open(
+            [PHP_BINARY, __DIR__ . '/../scripts/server.php', 'mcp', $project],
+            [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+            $this->pipes,
+            $this->dir,
+            [
+                'PATH' => '',
+                'HOME' => $nowhere,
+                'USERPROFILE' => $nowhere,
+                'APPDATA' => $nowhere,
+                'COMPOSER_HOME' => $nowhere,
+                'SystemRoot' => (string) getenv('SystemRoot'),
+            ],
+        );
+        self::assertIsResource($process);
+        $this->process = $process;
+        $this->output = '';
+    }
+
+    /**
+     * @return list<string> the lines the launcher answers, fewer when it doesn't print them within 30 seconds, which
+     *                      fails the test instead of hanging it (not on Windows, which can't select on a pipe)
+     */
+    private function request(string $input, int $count): array
+    {
+        fwrite($this->pipes[0], $input);
+        fflush($this->pipes[0]);
+        $deadline = microtime(true) + 30;
+        while (substr_count($this->output, "\n") < $count) {
+            $read = [$this->pipes[1]];
+            $write = $except = null;
+            $wait = max(0, $deadline - microtime(true));
+            if (PHP_OS_FAMILY !== 'Windows'
+                && stream_select($read, $write, $except, (int) $wait, (int) (fmod($wait, 1) * 1_000_000)) !== 1
+            ) {
+                break;
+            }
+            $chunk = fread($this->pipes[1], 8192);
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $this->output .= $chunk;
+        }
+
+        $lines = [];
+        while (count($lines) < $count && ($end = strpos($this->output, "\n")) !== false) {
+            $lines[] = rtrim(substr($this->output, 0, $end), "\r");
+            $this->output = substr($this->output, $end + 1);
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Closes the input of the launcher, and checks that it said nothing more
+     */
+    private function stop(): void
+    {
+        fclose($this->pipes[0]);
+        $rest = $this->output . stream_get_contents($this->pipes[1]);
+        fclose($this->pipes[1]);
+        fclose($this->pipes[2]);
+        $this->pipes = [];
+        self::assertIsResource($this->process);
+        proc_close($this->process);
+        $this->process = null;
+        self::assertSame('', $rest);
     }
 
     /**

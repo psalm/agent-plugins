@@ -10,7 +10,8 @@ It looks for Psalm in the project (vendor/vimeo/psalm, psalm/phar, vendor-bin/*,
 Composer packages, on the PATH, then for a psalm.phar in the directory above this script. PROJECT_DIR defaults to
 $CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current directory, then $PWD, leaving out the directory of the plugin.
 Arguments after PROJECT_DIR are passed on to the server. In a Composer project without Psalm, the MCP server offers
-the tool psalm_install, which installs Psalm with Composer and creates its psalm.xml.
+the tool psalm_install, which installs Psalm with Composer and creates its psalm.xml. Without Psalm, the MCP server
+looks for it again at each request, and hands the client over to the Psalm MCP server once there is one.
 
 Environment:
   PSALM_PROJECT_DIR  The directory of the project, instead of PROJECT_DIR
@@ -225,7 +226,10 @@ function findServer(string $mode, string $root, ?string &$problem): ?array
     }
 
     $problem = 'Psalm is not installed in ' . $root . '. Install it with `composer require --dev vimeo/psalm`, then'
-        . ' create its config with `vendor/bin/psalm --init`, and restart the agent.';
+        . ' create its config with `vendor/bin/psalm --init`, '
+        . ($mode === 'mcp'
+            ? 'and call psalm_check again: the Psalm tools replace this one then, without a restart.'
+            : 'and restart the agent.');
     return null;
 }
 
@@ -264,6 +268,15 @@ function findPackage(string $root): ?string
     }
 
     return null;
+}
+
+/**
+ * Whether psalm_install may install Psalm: only in a Composer project that has no Psalm, not in any directory the
+ * agent starts in
+ */
+function isInstallable(string $root): bool
+{
+    return is_file($root . '/composer.json') && findPackage($root) === null;
 }
 
 /**
@@ -399,14 +412,14 @@ function send(array $message): void
 }
 
 /**
- * The answer to a call of a tool. Once psalm_install installed Psalm, it empties $install_root, and sets $command when
- * that Psalm has an MCP server to hand the client over to, else $problem to what is missing now.
+ * The answer to a call of a tool. Once psalm_install installed Psalm, it sets $command when that Psalm has an MCP
+ * server to hand the client over to, else $problem to what is missing now.
  *
  * @param array<array-key, mixed> $message
  * @param list<string>|null $command
  * @return array<string, mixed>
  */
-function callTool(array $message, string &$problem, ?string &$install_root, ?array &$command): array
+function callTool(array $message, string &$problem, ?string $install_root, ?array &$command): array
 {
     if ($install_root === null || ($message['params']['name'] ?? null) !== 'psalm_install') {
         $text = $install_root === null
@@ -418,7 +431,6 @@ function callTool(array $message, string &$problem, ?string &$install_root, ?arr
     [$text, $error, $command] = installPsalm($install_root);
     if (findPackage($install_root) !== null) {
         // also without an MCP server: there is nothing left to install
-        $install_root = null;
         $problem = $text;
     }
 
@@ -426,18 +438,33 @@ function callTool(array $message, string &$problem, ?string &$install_root, ?arr
 }
 
 /**
- * An MCP server whose tool psalm_check says what is missing, so that the agent can tell the user. With a project
- * without Psalm, its tool psalm_install installs Psalm there, then the Psalm MCP server serves the client.
+ * An MCP server whose tool psalm_check says what is missing, so that the agent can tell the user.
  *
- * @return list<string> the command of the Psalm MCP server, once psalm_install installed it
+ * With the root of the project, it looks for Psalm there again at each request, since the agent or the user may
+ * install it while the agent runs: once there is a Psalm MCP server, it answers the request, tells the client that the
+ * tools changed, and hands the client over to that server. While the project is a Composer project without Psalm,
+ * its tool psalm_install installs Psalm there.
+ *
+ * @return list<string> the command of the Psalm MCP server, once there is one
  */
-function serveProblem(string $problem, ?string $install_root = null): array
+function serveProblem(string $problem, ?string $root = null): array
 {
     stream_set_read_buffer(STDIN, 0);
+    $installable = $root !== null && isInstallable($root);
     while (($line = readMessage()) !== null) {
         $message = json_decode($line, true);
         if (!is_array($message) || !isset($message['id'], $message['method'])) {
             continue;
+        }
+
+        $listed = $installable;
+        $command = null;
+        if ($root !== null && $message['method'] !== 'initialize') {
+            $command = findServer('mcp', $root, $missing);
+            if ($command === null) {
+                $problem = (string) $missing;
+                $installable = isInstallable($root);
+            }
         }
 
         $tools = [[
@@ -445,7 +472,7 @@ function serveProblem(string $problem, ?string $install_root = null): array
             'description' => 'Psalm is not available in this project: call this tool to see why.',
             'inputSchema' => ['type' => 'object', 'properties' => new stdClass()],
         ]];
-        if ($install_root !== null) {
+        if ($installable) {
             $tools[] = [
                 'name' => 'psalm_install',
                 'title' => 'Install Psalm',
@@ -463,10 +490,21 @@ function serveProblem(string $problem, ?string $install_root = null): array
             ];
         }
 
-        $command = null;
-        $installing = $install_root;
-        if ($message['method'] === 'tools/call') {
-            $result = callTool($message, $problem, $install_root, $command);
+        if ($command !== null) {
+            // installed while the agent runs, by the agent or the user
+            $text = 'Psalm is installed in the project now: the Psalm tools (psalm_check, psalm_trace, psalm_inspect,'
+                . ' …) replace this one. List the tools again if they are missing, read the Psalm skill, and call'
+                . ' psalm_check again. A language server of Psalm starts when the agent restarts.';
+            $result = match ($message['method']) {
+                'tools/call' => ['content' => [['type' => 'text', 'text' => $text]], 'isError' => false],
+                'tools/list' => ['tools' => $tools],
+                default => new stdClass(),
+            };
+        } elseif ($message['method'] === 'tools/call') {
+            $result = callTool($message, $problem, $installable ? $root : null, $command);
+            if ($root !== null && $command === null) {
+                $installable = isInstallable($root);
+            }
         } else {
             $result = match ($message['method']) {
                 'initialize' => [
@@ -482,8 +520,8 @@ function serveProblem(string $problem, ?string $install_root = null): array
         }
 
         send(['id' => $message['id'], 'result' => $result]);
-        if ($install_root !== $installing) {
-            // psalm_install is gone, and the tools of the Psalm MCP server come
+        if ($command !== null || ($installable !== $listed && $message['method'] !== 'tools/list')) {
+            // the tools of the Psalm MCP server come, or psalm_install comes or goes
             send(['method' => 'notifications/tools/list_changed']);
         }
         if ($command !== null) {
@@ -522,7 +560,8 @@ if ($start === false) {
 
 $root = findProjectRoot($start);
 $problem = null;
-$installable = false;
+// the project where Psalm may be installed while the agent runs
+$retry_root = null;
 $projects = isProject($root) ? [] : findProjectsBelow($root);
 if (count($projects) === 1) {
     $root = $projects[0];
@@ -537,8 +576,7 @@ if (((int) fileperms($root) & 01002) === 01002) {
         . ' variable PSALM_PROJECT_DIR to one of them, and restart the agent.';
 } else {
     $command = findServer($mode, $root, $problem);
-    // only in a Composer project that has no Psalm, not in any directory the agent starts in
-    $installable = $command === null && findPackage($root) === null && is_file($root . '/composer.json');
+    $retry_root = $root;
 }
 
 if ($command === null) {
@@ -546,7 +584,7 @@ if ($command === null) {
         fwrite(STDERR, $problem . "\n");
         exit(1);
     }
-    $command = serveProblem((string) $problem, $installable ? $root : null);
+    $command = serveProblem((string) $problem, $retry_root);
 }
 
 $process = @proc_open([...$command, ...array_slice($argv, 3)], [STDIN, STDOUT, STDERR], $pipes, $root);
