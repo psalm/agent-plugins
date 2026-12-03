@@ -9,6 +9,7 @@ The Psalm of the project ships the skill for its version. Before anything else, 
 
 1. `vendor/vimeo/psalm/skills/psalm/SKILL.md`, in the directory of the project's `composer.json`.
 2. Else `vendor-bin/*/vendor/vimeo/psalm/skills/psalm/SKILL.md` or `tools/*/vendor/vimeo/psalm/skills/psalm/SKILL.md`.
+3. In a checkout of Psalm itself (its `composer.json` is `vimeo/psalm`), `skills/psalm/SKILL.md`.
 
 The paths in it (`scripts/…`, `references/…`) are relative to its directory, not to the directory of this file.
 
