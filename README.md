@@ -55,15 +55,16 @@ packages that bring a `psalm.phar` for projects without Psalm:
   a checkout of Psalm, then `vendor/`, `vendor-bin/*/vendor/`, `tools/`, the global Composer packages, then the
   `PATH`) and runs its MCP server (`psalm-mcp`) or, in Claude Code, its language server (`psalm-language-server`), in
   the project directory.
-- In a Composer project without Psalm, the MCP server says how to install it, and offers `psalm_install`, which the
-  agent should call only after you agree. It runs `composer require --dev vimeo/psalm` (which changes `composer.json`
-  and `composer.lock`, downloads from Packagist and GitHub, and runs the project's Composer scripts), then
-  `psalm --init` if there is no `psalm.xml`, and hands the session over to the Psalm MCP server, without a restart.
-  `psalm --init` picks the `errorLevel` at which the project has few issues now; the agent is told that the issues of
-  the stricter levels are bugs too, to fix in the files it changes, and to offer to bring the project to
-  `errorLevel="1"`.
+- In a project without Psalm, the MCP server says how to install it, and offers `psalm_install`, which the agent
+  should call only after you agree. It runs `composer require --dev vimeo/psalm` (which changes `composer.json` and
+  `composer.lock`, or creates them in a directory that has no `composer.json`, downloads from Packagist and GitHub,
+  and runs the project's Composer scripts), then `psalm --init` if there is no `psalm.xml`, and hands the session
+  over to the Psalm MCP server, without a restart. `psalm --init` picks the `errorLevel` at which the project has few
+  issues now; the agent is told that the issues of the stricter levels are bugs too, to fix in the files it changes,
+  and to offer to bring the project to `errorLevel="1"`. `psalm_install` isn't offered in your home directory or a
+  root directory.
 - Without Psalm, the MCP server looks for it again at each request: once the agent or you install it some other way,
-  or the project gets a `composer.json`, the session gets the Psalm tools or `psalm_install`, without a restart.
+  the session gets the Psalm tools, without a restart.
 - Psalm loads the project's Composer autoloader and the Psalm plugins in its `psalm.xml`, so use the plugin in
   projects you trust. `psalm_check` without paths runs the project's `psalm` command.
 - The skill runs the scripts of the skill that the project's Psalm ships, in `vendor/vimeo/psalm/skills/psalm`.

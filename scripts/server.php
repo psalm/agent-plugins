@@ -9,10 +9,10 @@ Starts the Psalm of a PHP project as an MCP server (mcp) or a language server (l
 It looks for Psalm in the project (itself in a checkout of Psalm, vendor/vimeo/psalm, psalm/phar, vendor-bin/*,
 tools/*), in the global Composer packages, on the PATH, then for a psalm.phar in the directory above this script.
 PROJECT_DIR defaults to $CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current directory, then $PWD, leaving out the
-directory of the plugin. Arguments after PROJECT_DIR are passed on to the server. In a Composer project without Psalm,
-the MCP server offers the tool psalm_install, which installs Psalm with Composer and creates its psalm.xml. Without
-Psalm, the MCP server looks for it again at each request, and hands the client over to the Psalm MCP server once there
-is one.
+directory of the plugin. Arguments after PROJECT_DIR are passed on to the server. In a project without Psalm, the MCP
+server offers the tool psalm_install, which installs Psalm with Composer (creating composer.json in a directory without
+one) and creates its psalm.xml. Without Psalm, the MCP server looks for it again at each request, and hands the client
+over to the Psalm MCP server once there is one.
 
 Environment:
   PSALM_PROJECT_DIR  The directory of the project, instead of PROJECT_DIR
@@ -318,12 +318,19 @@ function findPackage(string $root): ?string
 }
 
 /**
- * Whether psalm_install may install Psalm: only in a Composer project that has no Psalm, not in any directory the
- * agent starts in
+ * Whether psalm_install may install Psalm: in a directory that has no Psalm, a Composer project or not (Composer
+ * creates its composer.json), but not in the home directory or a root directory, where composer.json and vendor/ would
+ * belong to no project
  */
 function isInstallable(string $root): bool
 {
-    return is_file($root . '/composer.json') && findPackage($root) === null;
+    foreach ([getenv('HOME'), getenv('USERPROFILE')] as $home) {
+        if (is_string($home) && $home !== '' && realpath($home) === $root) {
+            return false;
+        }
+    }
+
+    return dirname($root) !== $root && findPackage($root) === null;
 }
 
 /**
@@ -409,14 +416,15 @@ function installPsalm(string $root): array
             . ' again.', true, null];
     }
 
+    $created = !is_file($root . '/composer.json');
     $require = [...$composer, 'require', '--dev', 'vimeo/psalm', '--no-interaction', '--no-progress', '--no-ansi'];
     if (runInProject($require, $root, $output) !== 0 || ($package = findPackage($root)) === null) {
         return ['`composer require --dev vimeo/psalm` failed in ' . $root . ":\n" . getTail((string) $output), true,
             null];
     }
 
-    $done = 'Installed Psalm in ' . $root . ' with `composer require --dev vimeo/psalm`, which changed composer.json'
-        . ' and composer.lock.';
+    $done = 'Installed Psalm in ' . $root . ' with `composer require --dev vimeo/psalm`, which '
+        . ($created ? 'created' : 'changed') . ' composer.json and composer.lock.';
     if (!is_file($root . '/psalm.xml') && !is_file($root . '/psalm.xml.dist')) {
         $init = [getenv('PSALM_PHP') ?: PHP_BINARY, $package . '/psalm', '--init'];
         $done .= runInProject($init, $root, $output) === 0 && is_file($root . '/psalm.xml')
@@ -489,8 +497,8 @@ function callTool(array $message, string &$problem, ?string $install_root, ?arra
  *
  * With the root of the project, it looks for Psalm there again at each request, since the agent or the user may
  * install it while the agent runs: once there is a Psalm MCP server, it answers the request, tells the client that the
- * tools changed, and hands the client over to that server. While the project is a Composer project without Psalm,
- * its tool psalm_install installs Psalm there.
+ * tools changed, and hands the client over to that server. While the project has no Psalm, its tool psalm_install
+ * installs Psalm there.
  *
  * @return list<string> the command of the Psalm MCP server, once there is one
  */
@@ -524,7 +532,8 @@ function serveProblem(string $problem, ?string $root = null): array
                 'name' => 'psalm_install',
                 'title' => 'Install Psalm',
                 'description' => 'Installs Psalm in the project with `composer require --dev vimeo/psalm`, which'
-                    . ' changes composer.json and composer.lock and runs the Composer scripts of the project, and'
+                    . ' changes composer.json and composer.lock (and creates them in a directory without'
+                    . ' composer.json) and runs the Composer scripts of the project, and'
                     . ' creates its psalm.xml with `psalm --init` if there is none. Call it only after the user'
                     . ' agreed. Then the Psalm tools are available.',
                 'inputSchema' => ['type' => 'object', 'properties' => new stdClass()],
