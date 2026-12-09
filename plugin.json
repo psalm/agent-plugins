@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "psalm",
-  "version": "7.31.0",
+  "version": "7.32.0",
   "description": "PHP security analysis with Psalm: taint analysis finds SQL injection, XSS, command injection, path traversal, SSRF and other vulnerabilities, with the path of each from user input to the dangerous call, on top of Psalm's type checks. MCP tools to check code, trace taint paths and explain issues, language server diagnostics after each edit, and the Psalm skill.",
   "author": {
     "name": "Psalm",
