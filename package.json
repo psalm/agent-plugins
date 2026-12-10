@@ -21,7 +21,7 @@
     "taint-analysis",
     "static-analysis"
   ],
-  "version": "7.33.0",
+  "version": "7.34.0",
   "files": [
     "opencode",
     "scripts",
