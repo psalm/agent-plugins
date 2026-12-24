@@ -485,6 +485,69 @@ final class LauncherTest extends TestCase
         self::assertStringContainsString('`composer require --dev vimeo/psalm:^7`', $output);
     }
 
+    public function testPrintsTheSkillOfThePsalmItRuns(): void
+    {
+        // an older Psalm, with a skill but without an MCP server
+        $this->writeProject('', 'project');
+        unlink($this->dir . '/vendor/vimeo/psalm/psalm-mcp');
+        $old = $this->writeSkill('vendor/vimeo/psalm');
+        self::assertSame($old, $this->launch($this->dir, mode: 'skill'));
+
+        $this->writeProject('vendor-bin/psalm', 'tool');
+        $tool = $this->writeSkill('vendor-bin/psalm/vendor/vimeo/psalm');
+        self::assertSame($tool, $this->launch($this->dir, mode: 'skill'));
+    }
+
+    public function testPrintsTheSkillInTheVendorDirectoryOfTheProject(): void
+    {
+        $this->writeProject('', 'project', 'lib');
+        file_put_contents($this->dir . '/composer.json', '{"config": {"vendor-dir": "lib"}}');
+        $skill = $this->writeSkill('lib/vimeo/psalm');
+
+        self::assertSame($skill, $this->launch($this->dir, mode: 'skill'));
+    }
+
+    public function testPrintsTheSkillOfThePsalmOnThePath(): void
+    {
+        mkdir($this->dir . '/project');
+        file_put_contents($this->dir . '/project/psalm.xml', '');
+        mkdir($this->dir . '/elsewhere/bin', 0777, true);
+        file_put_contents($this->dir . '/elsewhere/bin/psalm-mcp', '');
+        $skill = $this->writeSkill('elsewhere/vimeo/psalm');
+
+        self::assertSame($skill, $this->launch(
+            $this->dir . '/project',
+            ['PATH' => $this->dir . '/elsewhere/bin'],
+            'skill',
+        ));
+        self::assertSame($skill, $this->launch($this->dir . '/project', ['PATH' => 'elsewhere/bin'], 'skill'));
+    }
+
+    public function testRunsThePsalmOfARelativeDirectoryOnThePath(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Windows does not run a shell script');
+        }
+
+        mkdir($this->dir . '/project');
+        file_put_contents($this->dir . '/project/psalm.xml', '');
+        mkdir($this->dir . '/bin');
+        file_put_contents($this->dir . '/bin/psalm-mcp', "#!/bin/sh\necho relative\n");
+        chmod($this->dir . '/bin/psalm-mcp', 0755);
+
+        self::assertSame("relative\n", $this->launch($this->dir . '/project', ['PATH' => 'bin']));
+    }
+
+    public function testPrintsNoSkillForAPharOrWithoutPsalm(): void
+    {
+        file_put_contents($this->dir . '/psalm.xml', '');
+        self::assertSame('', $this->launch($this->dir, mode: 'skill'));
+
+        mkdir($this->dir . '/vendor/psalm/phar', 0777, true);
+        file_put_contents($this->dir . '/vendor/psalm/phar/psalm.phar', '');
+        self::assertSame('', $this->launch($this->dir, mode: 'skill'));
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */
@@ -543,6 +606,18 @@ final class LauncherTest extends TestCase
         file_put_contents($dir . '/psalm.xml', '');
         file_put_contents($package . '/psalm', '');
         file_put_contents($package . '/psalm-mcp', $line . "\n");
+    }
+
+    /**
+     * @return string what the launcher prints for the skill
+     */
+    private function writeSkill(string $package): string
+    {
+        $dir = $this->dir . '/' . $package;
+        mkdir($dir . '/skills/psalm', 0777, true);
+        file_put_contents($dir . '/skills/psalm/SKILL.md', '');
+
+        return realpath($dir . '/skills/psalm/SKILL.md') . "\n";
     }
 
     /** A clone of vimeo/psalm, whose dependencies Composer installed */

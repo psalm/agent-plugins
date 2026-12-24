@@ -3,9 +3,10 @@
 declare(strict_types=1);
 
 const USAGE = <<<'TXT'
-Usage: php server.php mcp|lsp [PROJECT_DIR]
+Usage: php server.php mcp|lsp|skill [PROJECT_DIR]
 
-Starts the Psalm of a PHP project as an MCP server (mcp) or a language server (lsp), on stdin and stdout.
+Starts the Psalm of a PHP project as an MCP server (mcp) or a language server (lsp), on stdin and stdout, or prints the
+path of the SKILL.md that this Psalm ships (skill).
 It looks for Psalm in the project (itself in a checkout of Psalm, vendor/vimeo/psalm, psalm/phar, vendor-bin/*,
 tools/*), in the global Composer packages, on the PATH, then for a psalm.phar in the directory above this script.
 PROJECT_DIR defaults to $CLAUDE_PROJECT_DIR, $COPILOT_SESSION_CWD, the current directory, then $PWD, leaving out the
@@ -249,6 +250,11 @@ function findServer(string $mode, string $root, ?string &$problem): ?array
 
     $path = getenv('PATH');
     foreach (is_string($path) ? explode(PATH_SEPARATOR, $path) : [] as $dir) {
+        // the server runs in another directory, where a relative one would be another
+        $dir = $dir === '' ? false : realpath($dir);
+        if ($dir === false) {
+            continue;
+        }
         foreach ($mode === 'lsp' ? ['psalm-language-server'] : ['psalm-mcp'] as $name) {
             if (is_file($dir . '/' . $name)) {
                 return [$dir . '/' . $name];
@@ -311,6 +317,34 @@ function findPackage(string $root): ?string
     foreach (getVendorDirs($root) as $vendor_dir) {
         if (is_file($vendor_dir . '/vimeo/psalm/psalm')) {
             return $vendor_dir . '/vimeo/psalm';
+        }
+    }
+
+    return null;
+}
+
+/**
+ * @param list<string>|null $command the command of the MCP server, null when Psalm isn't installed or has none
+ * @return string|null the SKILL.md of the Psalm that the command runs, else of the one that the project has
+ */
+function findSkill(?array $command, string $root): ?string
+{
+    $packages = [];
+    foreach ($command ?? [] as $argument) {
+        if (in_array(basename($argument), ['psalm-mcp', 'psalm'], true)) {
+            $dir = dirname((string) realpath($argument));
+            // the package, or the vendor/bin of Composer
+            $packages = [$dir, dirname($dir) . '/vimeo/psalm'];
+        }
+    }
+    if ($command === null) {
+        $packages = [findPackage($root)];
+    }
+
+    foreach ($packages as $package) {
+        $skill = $package === null ? false : realpath($package . '/skills/psalm/SKILL.md');
+        if ($skill !== false) {
+            return $skill;
         }
     }
 
@@ -590,7 +624,7 @@ function serveProblem(string $problem, ?string $root = null): array
 
 /** @var list<string> $argv */
 $mode = $argv[1] ?? '';
-if (!in_array($mode, ['mcp', 'lsp'], true)) {
+if (!in_array($mode, ['mcp', 'lsp', 'skill'], true)) {
     fwrite(in_array($mode, ['-h', '--help'], true) ? STDOUT : STDERR, USAGE);
     exit($mode === '-h' || $mode === '--help' ? 0 : 1);
 }
@@ -631,8 +665,19 @@ if (((int) fileperms($root) & 01002) === 01002) {
     $problem = 'There are several projects in ' . $root . ': ' . implode(', ', $projects) . '. Set the environment'
         . ' variable PSALM_PROJECT_DIR to one of them, and restart the agent.';
 } else {
-    $command = findServer($mode, $root, $problem);
+    $command = findServer($mode === 'lsp' ? 'lsp' : 'mcp', $root, $problem);
     $retry_root = $root;
+}
+
+if ($mode === 'skill') {
+    // no root to look in when the project is unclear or shared
+    $skill = $retry_root === null ? null : findSkill($command, $root);
+    if ($skill === null) {
+        fwrite(STDERR, ($problem ?? 'Found no skill of the Psalm that runs here: ' . implode(' ', $command ?? [])) . "\n");
+        exit(1);
+    }
+    echo $skill, "\n";
+    exit(0);
 }
 
 if ($command === null) {
