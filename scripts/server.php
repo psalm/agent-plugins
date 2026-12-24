@@ -250,6 +250,11 @@ function findServer(string $mode, string $root, ?string &$problem): ?array
 
     $path = getenv('PATH');
     foreach (is_string($path) ? explode(PATH_SEPARATOR, $path) : [] as $dir) {
+        // the server runs in another directory, where a relative one would be another
+        $dir = $dir === '' ? false : realpath($dir);
+        if ($dir === false) {
+            continue;
+        }
         foreach ($mode === 'lsp' ? ['psalm-language-server'] : ['psalm-mcp'] as $name) {
             if (is_file($dir . '/' . $name)) {
                 return [$dir . '/' . $name];
@@ -337,8 +342,9 @@ function findSkill(?array $command, string $root): ?string
     }
 
     foreach ($packages as $package) {
-        if ($package !== null && is_file($package . '/skills/psalm/SKILL.md')) {
-            return $package . '/skills/psalm/SKILL.md';
+        $skill = $package === null ? false : realpath($package . '/skills/psalm/SKILL.md');
+        if ($skill !== false) {
+            return $skill;
         }
     }
 
@@ -667,7 +673,7 @@ if ($mode === 'skill') {
     // no root to look in when the project is unclear or shared
     $skill = $retry_root === null ? null : findSkill($command, $root);
     if ($skill === null) {
-        fwrite(STDERR, ($problem ?? 'This Psalm ships no skill: ' . implode(' ', $command ?? [])) . "\n");
+        fwrite(STDERR, ($problem ?? 'Found no skill of the Psalm that runs here: ' . implode(' ', $command ?? [])) . "\n");
         exit(1);
     }
     echo $skill, "\n";

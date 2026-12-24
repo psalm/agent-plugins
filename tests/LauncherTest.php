@@ -520,6 +520,22 @@ final class LauncherTest extends TestCase
             ['PATH' => $this->dir . '/elsewhere/bin'],
             'skill',
         ));
+        self::assertSame($skill, $this->launch($this->dir . '/project', ['PATH' => 'elsewhere/bin'], 'skill'));
+    }
+
+    public function testRunsThePsalmOfARelativeDirectoryOnThePath(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Windows does not run a shell script');
+        }
+
+        mkdir($this->dir . '/project');
+        file_put_contents($this->dir . '/project/psalm.xml', '');
+        mkdir($this->dir . '/bin');
+        file_put_contents($this->dir . '/bin/psalm-mcp', "#!/bin/sh\necho relative\n");
+        chmod($this->dir . '/bin/psalm-mcp', 0755);
+
+        self::assertSame("relative\n", $this->launch($this->dir . '/project', ['PATH' => 'bin']));
     }
 
     public function testPrintsNoSkillForAPharOrWithoutPsalm(): void
@@ -601,7 +617,7 @@ final class LauncherTest extends TestCase
         mkdir($dir . '/skills/psalm', 0777, true);
         file_put_contents($dir . '/skills/psalm/SKILL.md', '');
 
-        return realpath($dir) . '/skills/psalm/SKILL.md' . "\n";
+        return realpath($dir . '/skills/psalm/SKILL.md') . "\n";
     }
 
     /** A clone of vimeo/psalm, whose dependencies Composer installed */
