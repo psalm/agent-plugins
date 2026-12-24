@@ -8,7 +8,8 @@ traversal, SSRF and more. This plugin gives an agent:
   sink (`psalm_trace`), to see the types Psalm infers (`psalm_inspect`), to find where a symbol is used
   (`psalm_references`), and to read the documentation of an issue (`psalm_explain`);
 - a skill to run Psalm, fix its issues and annotate code, which is the one the Psalm of your project ships;
-- in Claude Code, GitHub Copilot CLI and OpenCode 1, the language server, which shows Psalm's errors after each edit.
+- in Claude Code, GitHub Copilot CLI and OpenCode 1 (with an `lsp` section in its config), the language server, which
+  shows Psalm's errors after each edit.
 
 ## Setup
 
@@ -67,7 +68,8 @@ packages that bring a `psalm.phar` for projects without Psalm:
   the session gets the Psalm tools, without a restart.
 - Psalm loads the project's Composer autoloader and the Psalm plugins in its `psalm.xml`, so use the plugin in
   projects you trust.
-- The skill runs the scripts of the skill that the project's Psalm ships, in `vendor/vimeo/psalm/skills/psalm`.
+- The skill runs `php scripts/server.php skill`, which prints where the project's Psalm has its skill, and the scripts of
+  that skill.
 - The MCP bundle and the image also run the `psalm.phar` they ship when the project has no Psalm.
 - Nothing is sent anywhere by default. The skill can send a self-contained snippet to `https://psalm.dev/check`, to
   check a bug report against the latest Psalm, only after you agree, and it reads the documentation on psalm.dev.
