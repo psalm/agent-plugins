@@ -20,7 +20,7 @@ checkout of Psalm itself, it is `skills/psalm/SKILL.md`.
 Without a skill, it prints why:
 
 - The project has no Psalm: with the user's agreement, install it with the `psalm_install` tool, or
-  `composer require --dev vimeo/psalm`, then `vendor/bin/psalm --init` if there is no `psalm.xml` or `psalm.xml.dist`.
+  `composer require --dev vimeo/psalm`, then `composer exec psalm -- --init` if there is no `psalm.xml` or `psalm.xml.dist`.
   Then run the command above again.
 - It has a PHAR, or a Psalm before 7.18: use the `psalm_*` tools if they work, else that Psalm with `--help`, and the
   docs at https://psalm.dev/llms.txt (`--explain=<IssueType>` prints those of an issue from Psalm 7.22). INFO issues are
