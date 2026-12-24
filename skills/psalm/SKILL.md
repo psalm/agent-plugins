@@ -5,13 +5,21 @@ description: Use when running Psalm, fixing its ERROR or SECURITY (taint) issues
 
 # Psalm
 
-The Psalm of the project ships the skill for its version. Before anything else, read it and follow it:
+Psalm ships the skill for its own version. Before anything else, read the first of these that exists, and follow it:
 
-1. `vendor/vimeo/psalm/skills/psalm/SKILL.md`, in the directory of the project's `composer.json`.
-2. Else `vendor-bin/*/vendor/vimeo/psalm/skills/psalm/SKILL.md` or `tools/*/vendor/vimeo/psalm/skills/psalm/SKILL.md`.
-3. In a checkout of Psalm itself (its `composer.json` is `vimeo/psalm`), `skills/psalm/SKILL.md`.
+1. `skills/psalm/SKILL.md`, in a checkout of Psalm itself (its `composer.json` is `vimeo/psalm`).
+2. `vendor/vimeo/psalm/skills/psalm/SKILL.md`, in the directory of the project's `composer.json`. If that file sets
+   `config.vendor-dir`, look there instead of in `vendor/`.
+3. `vimeo/psalm/skills/psalm/SKILL.md` in `vendor-bin/*/vendor/`, `tools/*/vendor/` or `tools/vendor/`.
+4. The same path in the global vendor directory, which `composer global config vendor-dir --absolute` prints.
 
 The paths in it (`scripts/…`, `references/…`) are relative to its directory, not to the directory of this file.
 
-If there is none, the project has no Psalm (with the user's agreement, install it with the `psalm_install` tool, or
-`composer require --dev vimeo/psalm`), a PHAR, or a Psalm before 7.17: use `vendor/bin/psalm --help`, and the docs at https://psalm.dev/llms.txt.
+If none exists:
+
+- The project has no Psalm: with the user's agreement, install it with the `psalm_install` tool, or
+  `composer require --dev vimeo/psalm` and `vendor/bin/psalm --init`. Then read the skill it ships.
+- It has a PHAR (`php psalm.phar`), or a Psalm before 7.18: use the `psalm_*` tools if you have them, else
+  `--help` and `--explain=<IssueType>` of that Psalm, and the docs at https://psalm.dev/llms.txt. INFO issues are bugs
+  too: fix those of the files you change (`--show-info=true` prints them). Ask the user before you add a
+  `@psalm-suppress` or a baseline entry, or raise `errorLevel`.
